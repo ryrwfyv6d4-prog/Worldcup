@@ -46,6 +46,31 @@ export function espnMonths(now = Date.now()) {
   }))];
 }
 
+const ym = (d) => `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+
+// Every month of the season so far, August to a couple of days ahead.
+//
+// The rolling window above assumed openfootball would always catch up behind
+// it. In October 2026 it stopped (no scores after the 12th), so every result
+// that slid out of the ten-day window vanished from the app and the tables sat
+// frozen at mid-October while CI stayed green. Settled months are now fetched
+// too: the app caches them for hours, the worker and CI ask every time.
+export function seasonMonths(now = Date.now()) {
+  const end = new Date(now + 2 * 864e5);
+  const y = end.getUTCMonth() >= 6 ? end.getUTCFullYear() : end.getUTCFullYear() - 1; // season starts in August (July for safety)
+  const out = [];
+  for (let d = new Date(Date.UTC(y, 7, 1)); d <= end; d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))) {
+    out.push(ym(d));
+  }
+  return out.length ? out : espnMonths(now);
+}
+
+// The settled months the rolling window no longer covers.
+export function backfillMonths(now = Date.now()) {
+  const live = new Set(espnMonths(now));
+  return seasonMonths(now).filter((m) => !live.has(m));
+}
+
 // Merge ESPN live/final data over the base schedule. ESPN only ever upgrades a
 // fixture that isn't already settled; if ESPN is empty, base wins.
 export function mergeEspn(base, espnGames) {
@@ -114,7 +139,11 @@ export function espnGamesFrom(json, div, unmatched = []) {
       home,
       away,
       date: e.date,
-      state: e.status && e.status.type ? e.status.type.state : 'pre', // pre | in | post
+      // pre | in | post. A postponed or abandoned match is 'post' but not
+      // completed, and must not land as a 0-0.
+      state: e.status && e.status.type
+        ? (e.status.type.state === 'post' && e.status.type.completed === false ? 'pre' : e.status.type.state)
+        : 'pre',
       homeScore: hc.score != null && hc.score !== '' ? Number(hc.score) : null,
       awayScore: ac.score != null && ac.score !== '' ? Number(ac.score) : null,
       clock: e.status?.displayClock ? String(e.status.displayClock).replace(/'+$/, '') : null,
@@ -136,7 +165,7 @@ export async function loadFixtures(fetchImpl = fetch) {
   }
   const games = [];
   for (const lg of ESPN_LEAGUES) {
-    for (const month of espnMonths()) {
+    for (const month of seasonMonths()) {
       try {
         const r = await fetchImpl(`${ESPN_BASE}/${lg.code}/scoreboard?dates=${month}`);
         if (r.ok) games.push(...espnGamesFrom(await r.json(), lg.div));

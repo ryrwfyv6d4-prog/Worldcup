@@ -13,7 +13,8 @@
 import { parseLeagueTxt } from '../src/utils/leagueFeed.js';
 import { resolveClub } from '../src/utils/teamMatch.js';
 import { getTeam } from '../src/data/england2027.js';
-import { espnMonths, mergeEspn, ESPN_BASE, ESPN_LEAGUES } from '../src/hooks/useEnglandFixtures.js';
+import { mergeEspn, ESPN_BASE, ESPN_LEAGUES } from '../src/hooks/useEnglandFixtures.js';
+import { seasonMonths } from '../src/utils/fixturesCore.js';
 import { leagueTable } from '../src/utils/scoring.js';
 import { loadDetail } from '../src/hooks/useMatchDetail.js';
 import { roundRecap, raceSeries } from '../src/utils/matchday.js';
@@ -37,7 +38,8 @@ for (const s of SOURCES) {
 console.log(`base schedule: ${base.length} fixtures`);
 
 // ── The live overlay, exactly as the app fetches it ─────────────────────────
-const months = espnMonths();
+// Every month of the season, as the app now asks (live window + cached backfill)
+const months = seasonMonths();
 console.log(`asking ESPN for: ${months.join(', ')}\n`);
 
 const games = [];
@@ -60,9 +62,10 @@ for (const lg of ESPN_LEAGUES) {
         const home = resolveClub(hc?.team?.displayName);
         const away = resolveClub(ac?.team?.displayName);
         if (!home || !away) continue;
+        const t = e.status?.type;
         games.push({
           div: lg.div, home, away, date: e.date,
-          state: e.status?.type?.state || 'pre',
+          state: t ? (t.state === 'post' && t.completed === false ? 'pre' : t.state) : 'pre',
           homeScore: hc.score != null && hc.score !== '' ? Number(hc.score) : null,
           awayScore: ac.score != null && ac.score !== '' ? Number(ac.score) : null,
           clock: null,
@@ -109,6 +112,21 @@ for (const s of SOURCES) {
   }
   console.log('');
 }
+
+// ── The whole season, not just the last three days ─────────────────────────
+//
+// This check used to look only at the last three days, and openfootball
+// quietly stopped scoring in October 2026. Every result older than the app's
+// ESPN window then vanished and the tables froze for two months while this
+// stayed green. Any fixture more than a day and a half old without a score is
+// counted, wherever in the season it is.
+const stalePast = merged.filter((f) => f.utcDate && f.status !== 'FINISHED'
+  && Date.parse(f.utcDate) < now - 36 * 3600e3);
+console.log(`=== Season so far: ${merged.filter((f) => f.status === 'FINISHED').length} finished, ${stalePast.length} past fixture(s) with no score ===`);
+for (const f of stalePast.slice(0, 12)) {
+  console.log(`  ✗ ${f.utcDate.slice(0, 10)} ${getTeam(f.homeTeam.name)?.short || f.homeTeam.name} v ${getTeam(f.awayTeam.name)?.short || f.awayTeam.name}`);
+}
+console.log('');
 
 // ── The tables every other screen is built from ────────────────────────────
 //
@@ -232,6 +250,9 @@ if (scoreboardFail) {
     + 'The live overlay is degraded; results will lag until the league feed backfills.');
 } else if (tableProblems) {
   console.log(`NEEDS ATTENTION — ${tableProblems} league table(s) empty despite played fixtures.`);
+} else if (stalePast.length) {
+  console.log(`NEEDS ATTENTION — ${stalePast.length} fixture(s) from earlier in the season have no score. `
+    + 'Postponements show here too, but a long list means the backfill is broken.');
 } else if (problems) {
   console.log(`NEEDS ATTENTION — ${problems} fixture(s) finished hours ago and still show no score. `
     + 'ESPN answered, so either the club names stopped matching or the merge is wrong.');

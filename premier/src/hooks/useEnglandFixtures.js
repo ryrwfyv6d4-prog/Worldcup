@@ -4,7 +4,7 @@ import { computeMidseasonRanks, setMidseasonRanks } from '../utils/odds.js';
 import { parseLeagueTxt } from '../utils/leagueFeed.js';
 
 import {
-  SOURCES, ESPN_LEAGUES, ESPN_BASE, espnMonths, mergeEspn, espnGamesFrom,
+  SOURCES, ESPN_LEAGUES, ESPN_BASE, espnMonths, backfillMonths, mergeEspn, espnGamesFrom,
 } from '../utils/fixturesCore.js';
 
 // The feed plumbing lives in utils/fixturesCore.js so the worker (Monday
@@ -56,6 +56,41 @@ function readCache() {
   return null;
 }
 
+// Settled ESPN months behind the live window. openfootball stopped scoring in
+// October 2026 and these are the only copy of those results, so they are
+// fetched once and kept for a few hours rather than every minute. Only full
+// answers are cached: a month that failed is asked for again next time.
+const BACKFILL_KEY = 'epl_espn_backfill_v1';
+const BACKFILL_TTL = 6 * 3600 * 1000;
+
+function readBackfill(months) {
+  try {
+    const { ts, key, games } = JSON.parse(localStorage.getItem(BACKFILL_KEY) || 'null') || {};
+    if (key !== months.join(',') || Date.now() - ts >= BACKFILL_TTL || !Array.isArray(games)) return null;
+    return games;
+  } catch { return null; }
+}
+
+async function fetchBackfill(months) {
+  const games = [];
+  const parts = await Promise.all(ESPN_LEAGUES.flatMap((lg) => months.map(async (month) => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch(`${ESPN_BASE}/${lg.code}/scoreboard?dates=${month}`);
+        if (!res.ok) continue;
+        return espnGamesFrom(await res.json(), lg.div).filter((g) => g.state === 'post');
+      } catch { /* once more */ }
+    }
+    return null;
+  })));
+  const complete = parts.every(Boolean);
+  for (const p of parts) if (p) games.push(...p);
+  if (complete) {
+    try { localStorage.setItem(BACKFILL_KEY, JSON.stringify({ ts: Date.now(), key: months.join(','), games })); } catch { /* ignore */ }
+  }
+  return games;
+}
+
 function writeCache(data) {
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), data }));
@@ -68,6 +103,8 @@ export function useEnglandFixtures() {
   const [error, setError] = useState(null);
   const [lastFetched, setLastFetched] = useState(null);
   const [espnGames, setEspnGames] = useState([]);
+  const [backfill, setBackfill] = useState(() => readBackfill(backfillMonths()) || []);
+  const lastBackfillRef = useRef(0);
   // monotonic counters so a late reply cannot clobber a newer one
   const espnStartedRef = useRef(0);
   const espnSeqRef = useRef(0);
@@ -76,7 +113,19 @@ export function useEnglandFixtures() {
   const lastFetchRef = useRef(0);
   const mergedRef = useRef([]);
 
+  const loadBackfill = useCallback(async () => {
+    const months = backfillMonths();
+    if (!months.length) { setBackfill([]); return; }
+    const cached = readBackfill(months);
+    if (cached) { setBackfill(cached); return; }
+    if (Date.now() - lastBackfillRef.current < 5 * 60 * 1000) return;
+    lastBackfillRef.current = Date.now();
+    const games = await fetchBackfill(months);
+    if (games.length) setBackfill(games);
+  }, []);
+
   const fetchEspn = useCallback(async () => {
+    loadBackfill();
     const seq = ++espnStartedRef.current;
     const months = espnMonths();
     const unmatched = [];
@@ -137,7 +186,7 @@ export function useEnglandFixtures() {
       ts: Date.now(),
     });
     lastEspnRef.current = Date.now();
-  }, []);
+  }, [loadBackfill]);
 
   const fetchData = useCallback(async (force = false) => {
     if (!force) {
@@ -230,7 +279,8 @@ export function useEnglandFixtures() {
     };
   }, [fetchEspn, fetchData]);
 
-  const merged = useMemo(() => mergeEspn(fixtures, espnGames), [fixtures, espnGames]);
+  // Live window first: the merge takes the first match it finds.
+  const merged = useMemo(() => mergeEspn(fixtures, [...espnGames, ...backfill]), [fixtures, espnGames, backfill]);
   mergedRef.current = merged;
 
   // Register the January re-rating before any component prices a fixture.
