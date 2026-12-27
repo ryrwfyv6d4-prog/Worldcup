@@ -1,5 +1,5 @@
 import { MEDALS, SCORING, TEAMS, DIV_SIZE, getTeam } from '../data/england2027.js';
-import { matchProbs, ratingForRank, matchValue, phaseFor } from './odds.js';
+import { matchProbs, ratingForRank, matchValue, phaseFor, ranksKey } from './odds.js';
 import { leagueTable, teamPoints, buildTables, buildComplete, medalsForTeam } from './scoring.js';
 
 // ── Where this season is heading ────────────────────────────────────────────
@@ -199,7 +199,7 @@ export function projectSeason(assignments = {}, fixtures = [], manualMedals = {}
       worst: pctile(sorted, 95),
       pTitle: count((v) => v === 1),
       pTop: t.div === 1 ? count((v) => v <= 4) : count((v) => v <= 2),
-      pPlayoff: t.div === 2 ? count((v) => v >= 3 && v <= 6) : 0,
+      pPlayoff: t.div === 2 ? count((v) => v >= 3 && v <= 8) : 0,
       pDown: count((v) => v > DIV_SIZE[t.div] - 3),
       owner: owner.get(t.name) || null,
     };
@@ -240,7 +240,9 @@ export function getProjection(assignments = {}, fixtures = [], manualMedals = {}
   const played = fixtures.reduce((n, f) => n + (f.status === 'FINISHED' ? 1 : 0), 0);
   const key = [
     played,
-    fixtures.length,
+    // moved kick-offs and new January positions change what games are worth
+    fixtures.reduce((h, f) => (h * 31 + (Date.parse(f.utcDate) || 0) / 6e4) % 2147483647, fixtures.length),
+    ranksKey(),
     Object.entries(assignments).map(([p, t]) => `${p}:${(t || []).join(',')}`).sort().join('|'),
     Object.entries(manualMedals).map(([t, m]) => `${t}:${(m || []).join(',')}`).sort().join('|'),
     Object.entries(bonusPoints)

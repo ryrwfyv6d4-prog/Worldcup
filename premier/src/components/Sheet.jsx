@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { useBackLayer } from '../hooks/useBackLayer.js';
 import { useSwipeToClose } from '../hooks/useSwipeToClose.js';
 
 // A panel that slides up from the bottom and swipes down to close. Used for
@@ -7,6 +8,7 @@ import { useSwipeToClose } from '../hooks/useSwipeToClose.js';
 export default function Sheet({ onClose, title, className = '', children, footer }) {
   const ref = useRef(null);
   useSwipeToClose(ref, onClose);
+  useBackLayer(onClose);
   return (
     <div className="sheet-backdrop" onClick={onClose}>
       <div

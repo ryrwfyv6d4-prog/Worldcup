@@ -158,7 +158,7 @@ export default function Fixtures({ fixtures, assignments, onOpenMatch, whoAmI })
             {haul.slice(0, 5).map((p, i) => (
               <div className={`haul-row ${i === 0 ? 'top' : ''}`} key={p.name}>
                 <span className="haul-name">{p.name}</span>
-                <span className="haul-bar" style={{ width: `${(p.pts / haul[0].pts) * 100}%` }} />
+                <span className="haul-track"><span className="haul-bar" style={{ width: `${(p.pts / haul[0].pts) * 100}%` }} /></span>
                 <span className="haul-pts">+{p.pts}</span>
               </div>
             ))}

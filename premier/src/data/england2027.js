@@ -54,6 +54,21 @@ export const SCORING = {
   OVERACHIEVE_MIN_GAMES: 6, // table must mean something before this counts
 };
 
+// ── Points deductions ───────────────────────────────────────────────────────
+// Applied to the league table, and so to positions, the prediction bonus and
+// the January prices. The results feeds know nothing about these: check-scores
+// compares our table with ESPN's official one and fails if a new one appears.
+export const POINTS_DEDUCTIONS = {
+  'Southampton FC': 4,
+};
+
+// ── The January prices ──────────────────────────────────────────────────────
+// League position of all 44 clubs on 31 December 2026, { clubName: position }.
+// Null until the last game of the year is in; then written here once, so every
+// phone prices the second half off the same list instead of working it out from
+// whatever results it managed to load. Generate with scripts/freeze-ranks.mjs.
+export const MIDSEASON_RANKS = null;
+
 // ── The regiments ────────────────────────────────────────────────────────────
 // name = exact openfootball name (must match the feed). pot: A/B provisional
 // bookies order for the PL, C/D for the Championship.

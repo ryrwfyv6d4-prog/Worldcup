@@ -13,7 +13,7 @@ function zoneFor(div, pos) {
     return '';
   }
   if (pos <= 2) return 'up';         // automatic promotion
-  if (pos <= 6) return 'play';       // play-offs
+  if (pos <= 8) return 'play';       // play-offs, 3rd to 8th since 2026/27
   if (pos >= 22) return 'drop';      // relegation
   return '';
 }
@@ -87,7 +87,7 @@ export default function Tables({ fixtures, assignments, manualMedals, bonusPoint
           ) : (
             <>
               <span className="zl up">Top 2 — promoted (+{MEDALS.PROMOTION.pts})</span>
-              <span className="zl play">3–6 — play-offs</span>
+              <span className="zl play">3–8 — play-offs</span>
               <span className="zl drop">Bottom 3 — relegated</span>
             </>
           )}
@@ -146,6 +146,9 @@ export default function Tables({ fixtures, assignments, manualMedals, bonusPoint
             </tbody>
           </table>
         </div>
+        {shown.filter((r) => r.deducted).map((r) => (
+          <p className="muted small" key={r.team}>{getTeam(r.team)?.short} have had {r.deducted} points deducted.</p>
+        ))}
         </>
       )}
 

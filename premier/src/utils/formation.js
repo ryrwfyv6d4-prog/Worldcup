@@ -67,6 +67,43 @@ function hasCleanPlaces(xi) {
   return new Set(places).size === 11;
 }
 
+// ESPN's formationPlace is a traditional shirt role (2 is the right back, 3 the
+// left back, 5 and 6 the centre backs), not an order out from the goal. The
+// position code says where someone plays: how far up, and which side.
+export function spotOf(pos) {
+  const p = String(pos || '').toUpperCase();
+  const [role, tail] = p.split('-');
+  const up = /^(SW|CB|CD|LB|RB|LWB|RWB|WB|D$)/.test(role) ? 1
+    : /^(DM|CDM)/.test(role) ? 2
+      : /^(LM|RM|CM|M$)/.test(role) ? 3
+        : /^(AM|CAM)/.test(role) ? 4
+          : /^(LF|RF|CF|LW|RW|SS|S$)/.test(role) ? 5
+            : /^(F$|ST|FW)/.test(role) ? 6
+              : null;
+  if (up == null) return null;
+  const wide = { L: -2, R: 2 }[role[0]] ?? 0;
+  const inner = { L: -1, R: 1 }[tail] ?? 0;
+  return { up, across: wide || inner };
+}
+
+// Fill the formation's lines from the back, then set each line left to right.
+// Null when any code is one we can't read.
+function orderBySpot(xi, rows) {
+  const keeper = xi.find((p) => lineOf(p.pos) === GK);
+  const out = xi.filter((p) => p !== keeper).map((p) => ({ p, s: spotOf(p.pos) }));
+  if (!keeper || out.length !== 10 || out.some((o) => !o.s)) return null;
+  // Plain D/M/F codes carry no side, so there is nothing to order by
+  if (out.every((o) => o.s.across === 0)) return null;
+  out.sort((a, b) => a.s.up - b.s.up || a.p.place - b.p.place);
+  const placed = [keeper];
+  let at = 0;
+  for (const n of rows) {
+    placed.push(...out.slice(at, at + n).sort((a, b) => a.s.across - b.s.across || a.p.place - b.p.place).map((o) => o.p));
+    at += n;
+  }
+  return placed;
+}
+
 // Across the pitch. The line tightens as it gets shorter, so a front two sits
 // together rather than out on both touchlines.
 function spreadX(count) {
@@ -93,6 +130,12 @@ function rgb(hex) {
   const h = String(hex || '').replace('#', '');
   if (h.length !== 6) return null;
   return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+}
+
+// Number colour that shows up on a shirt: dark on white kits, white on the rest
+export function numberOn(kit) {
+  const c = rgb(kit);
+  return c && (c[0] * 299 + c[1] * 587 + c[2] * 114) / 1000 > 165 ? '#14161A' : '#FFFFFF';
 }
 
 export function shirtColours(homePair, awayPair) {
@@ -123,7 +166,7 @@ export function buildShape(side) {
   let ordered;
 
   if (rows) {
-    ordered = [...xi].sort((a, b) => a.place - b.place);
+    ordered = orderBySpot(xi, rows) || [...xi].sort((a, b) => a.place - b.place);
   } else {
     rows = rowsFromPositions(xi);
     if (!rows) return null;
@@ -140,7 +183,7 @@ export function buildShape(side) {
   if (outfield.length !== 10) return null;
 
   const depths = depthsFor(rows.length);
-  const slots = [{ player: keeper, x: 50, depth: 0.06 }];
+  const slots = [{ player: keeper, x: 50, depth: 0.1 }];
 
   let at = 0;
   rows.forEach((count, i) => {

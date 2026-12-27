@@ -48,53 +48,57 @@ export function espnMonths(now = Date.now()) {
 
 const ym = (d) => `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 
-// Every month of the season so far, August to a couple of days ahead.
+// This season runs August 2026 to June 2027. Written down rather than worked
+// out from today's date: the old sum rolled into "next season" at the end of
+// June and would have taken every result off the final ladder.
+const SEASON_FIRST = Date.UTC(2026, 7, 1);
+const SEASON_LAST = Date.UTC(2027, 5, 1);
+
+// Every month of the season from August to `aheadDays` from now.
 //
-// The rolling window above assumed openfootball would always catch up behind
-// it. In October 2026 it stopped (no scores after the 12th), so every result
-// that slid out of the ten-day window vanished from the app and the tables sat
-// frozen at mid-October while CI stayed green. Settled months are now fetched
-// too: the app caches them for hours, the worker and CI ask every time.
-export function seasonMonths(now = Date.now()) {
-  const end = new Date(now + 2 * 864e5);
-  const y = end.getUTCMonth() >= 6 ? end.getUTCFullYear() : end.getUTCFullYear() - 1; // season starts in August (July for safety)
+// openfootball stopped scoring in October 2026, so ESPN is the only copy of
+// every result since: each month is needed, not only the recent ones.
+export function seasonMonths(now = Date.now(), aheadDays = 2) {
+  const end = Math.min(Math.max(now + aheadDays * 864e5, SEASON_FIRST), SEASON_LAST);
   const out = [];
-  for (let d = new Date(Date.UTC(y, 7, 1)); d <= end; d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))) {
+  for (let d = new Date(SEASON_FIRST); d.getTime() <= end; d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))) {
     out.push(ym(d));
   }
-  return out.length ? out : espnMonths(now);
+  return out;
 }
 
-// The settled months the rolling window no longer covers.
-export function backfillMonths(now = Date.now()) {
-  const live = new Set(espnMonths(now));
-  return seasonMonths(now).filter((m) => !live.has(m));
-}
+// Merge ESPN over the base schedule.
+//
+// Matched on division, home and away, never on the date: each pairing happens
+// once a season, and a postponed match keeps its old date in openfootball. It
+// used to need the dates within three days, so a match moved further than that
+// would never have got its result. If ESPN lists a pairing twice (abandoned and
+// replayed), the finished one counts, then a live one, then the later date.
+const WEIGHT = { post: 2, in: 1, pre: 0 };
+const pairKey = (div, home, away) => `${div}|${home}|${away}`;
 
-// Merge ESPN live/final data over the base schedule. ESPN only ever upgrades a
-// fixture that isn't already settled; if ESPN is empty, base wins.
 export function mergeEspn(base, espnGames) {
   if (!espnGames.length) return base;
+  const byPair = new Map();
+  for (const g of espnGames) {
+    const k = pairKey(g.div, g.home, g.away);
+    const had = byPair.get(k);
+    const better = !had || WEIGHT[g.state] > WEIGHT[had.state]
+      || (WEIGHT[g.state] === WEIGHT[had.state] && String(g.date) > String(had.date));
+    if (better) byPair.set(k, g);
+  }
   return base.map((f) => {
-    if (f.status === 'FINISHED') return f;
-    const fTime = f.utcDate ? new Date(f.utcDate).getTime() : 0;
-    const g = espnGames.find((g) =>
-      g.div === f.division &&
-      g.home === f.homeTeam.name &&
-      g.away === f.awayTeam.name &&
-      Math.abs(new Date(g.date).getTime() - fTime) < 3 * 24 * 3600 * 1000
-    );
+    const g = byPair.get(pairKey(f.division, f.homeTeam.name, f.awayTeam.name));
     if (!g) return f;
 
     // ESPN knows the confirmed kick-off; the league feed only knows the slot it
-    // was pencilled into, and for a match still to be played that is the number
-    // people are planning their evening around. Taken even for a fixture that
-    // has not started, which is exactly when it matters — the scores below are
-    // still only taken once there are scores to take.
+    // was pencilled into. Taken even for a match that has not started, which is
+    // when people plan around it.
     const withTime = g.date && g.date !== f.utcDate
-      ? { ...f, utcDate: g.date, timeTBC: false }
-      : f;
+      ? { ...f, utcDate: g.date, timeTBC: Boolean(g.tbc) }
+      : g.date && f.timeTBC && !g.tbc ? { ...f, timeTBC: false } : f;
 
+    if (f.status === 'FINISHED') return g.state === 'post' ? withTime : f;
     if (g.state === 'pre') return withTime;
     if (g.homeScore == null || g.awayScore == null) return withTime;
 
@@ -139,6 +143,7 @@ export function espnGamesFrom(json, div, unmatched = []) {
       home,
       away,
       date: e.date,
+      ...(comp.timeValid === false ? { tbc: true } : {}),
       // pre | in | post. A postponed or abandoned match is 'post' but not
       // completed, and must not land as a 0-0.
       state: e.status && e.status.type
@@ -152,27 +157,41 @@ export function espnGamesFrom(json, div, unmatched = []) {
   return out;
 }
 
-// The whole thing in one go, for callers without the app's caching and
-// retries (the worker). Prices are registered for the January re-rating the
-// same way the app does it.
-export async function loadFixtures(fetchImpl = fetch) {
-  const base = [];
-  for (const src of SOURCES) {
-    try {
-      const r = await fetchImpl(src.url);
-      if (r.ok) base.push(...parseLeagueTxt(await r.text(), src.div));
-    } catch { /* the other division still counts */ }
-  }
-  const games = [];
-  for (const lg of ESPN_LEAGUES) {
-    for (const month of seasonMonths()) {
+// The whole season in one go, for callers without the app's caching (the
+// worker's recap, the CI checks). `failed` lists every request that did not
+// answer: a table built with a month missing looks fine and is wrong, so the
+// caller has to know.
+export async function loadSeason(fetchImpl = fetch, now = Date.now()) {
+  const failed = [];
+  const get = async (label, url, read) => {
+    for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const r = await fetchImpl(`${ESPN_BASE}/${lg.code}/scoreboard?dates=${month}`);
-        if (r.ok) games.push(...espnGamesFrom(await r.json(), lg.div));
-      } catch { /* base feed stands */ }
+        const r = await fetchImpl(url);
+        if (r.ok) return await read(r);
+      } catch { /* once more */ }
     }
-  }
-  const merged = mergeEspn(base, games);
-  setMidseasonRanks(computeMidseasonRanks(merged));
-  return merged;
+    failed.push(label);
+    return [];
+  };
+  const base = (await Promise.all(SOURCES.map((src) => get(
+    `league feed ${src.div}`, src.url,
+    async (r) => {
+      const list = parseLeagueTxt(await r.text(), src.div);
+      if (!list.length) throw new Error('empty');
+      return list;
+    },
+  )))).flat();
+  const unmatched = [];
+  const games = (await Promise.all(ESPN_LEAGUES.flatMap((lg) => seasonMonths(now).map((month) => get(
+    `${lg.code} ${month}`, `${ESPN_BASE}/${lg.code}/scoreboard?dates=${month}`,
+    async (r) => espnGamesFrom(await r.json(), lg.div, unmatched),
+  ))))).flat();
+  const fixtures = mergeEspn(base, games);
+  setMidseasonRanks(computeMidseasonRanks(fixtures));
+  return { fixtures, failed, unmatched: [...new Set(unmatched)] };
+}
+
+// Matches that should have a score by now and don't
+export function unscored(fixtures, now = Date.now(), hours = 36) {
+  return fixtures.filter((f) => f.utcDate && f.status !== 'FINISHED' && Date.parse(f.utcDate) < now - hours * 3600e3);
 }

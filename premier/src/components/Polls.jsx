@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { newId } from '../utils/stateOps.js';
 
 // A poll this person hasn't voted in yet
 export const unanswered = (polls, who) =>
@@ -12,7 +13,7 @@ export default function Polls({ state, act, who }) {
     const question = q.trim();
     const options = opts.split('\n').map((o) => o.trim()).filter(Boolean);
     if (!question || options.length < 2 || !who) return;
-    act({ type: 'poll.add', poll: { id: Date.now(), person: who, q: question, options, votes: {}, ts: Date.now() } });
+    act({ type: 'poll.add', poll: { id: newId(), person: who, q: question, options, votes: {}, ts: Date.now() } });
     setQ(''); setOpts(''); setAsking(false);
   };
   const vote = (p, idx) => {

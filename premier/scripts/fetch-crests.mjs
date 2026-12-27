@@ -11,6 +11,8 @@
 import { mkdir, writeFile, access } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveClub } from '../src/utils/teamMatch.js';
+import { getTeam } from '../src/data/england2027.js';
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'crests');
 const BASE = 'https://crests.football-data.org';
@@ -56,6 +58,29 @@ async function grab(tla, id) {
 }
 
 await Promise.all(Object.entries(IDS).map(([tla, id]) => grab(tla, id)));
+
+// Second source for any club the first one doesn't have: ESPN's own list,
+// matched by club name so there are no ids to get wrong.
+if (failed.length) {
+  for (const code of ['eng.1', 'eng.2']) {
+    try {
+      const j = await (await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${code}/teams`, { signal: AbortSignal.timeout(15000) })).json();
+      for (const { team } of j?.sports?.[0]?.leagues?.[0]?.teams || []) {
+        const tla = getTeam(resolveClub(team?.displayName))?.tla;
+        const at = failed.findIndex((x) => x.startsWith(`${tla}(`));
+        const href = team?.logos?.[0]?.href;
+        if (at === -1 || !href) continue;
+        const res = await fetch(href, { signal: AbortSignal.timeout(15000) }).catch(() => null);
+        if (!res) continue;
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (!res.ok || buf[0] !== 0x89 || buf[1] !== 0x50) continue;
+        await writeFile(join(OUT, `${tla}.png`), buf);
+        failed.splice(at, 1);
+        ok.push(`${tla}(ESPN)`);
+      }
+    } catch { /* they keep the generated badge */ }
+  }
+}
 
 console.log(`\ncrests: ${ok.length} fetched, ${failed.length} missing`);
 if (ok.length) console.log('  ok     :', ok.sort().join(' '));

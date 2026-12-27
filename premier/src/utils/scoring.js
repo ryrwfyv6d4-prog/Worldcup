@@ -1,4 +1,4 @@
-import { MEDALS, SCORING, TEAMS, DIV_SIZE, getTeam } from '../data/england2027.js';
+import { MEDALS, SCORING, TEAMS, DIV_SIZE, POINTS_DEDUCTIONS, getTeam } from '../data/england2027.js';
 import { valueForFixture } from './odds.js';
 
 // Pre-season odds rank, used as the final table tiebreak so an all-zero table
@@ -49,7 +49,12 @@ export function leagueTable(fixtures, div, mode = 'all') {
     else if (mode === 'form') mine = mine.slice(0, 6);
     for (const f of mine) applyResult(rows[t.name], f, t.name);
   }
-  for (const r of Object.values(rows)) r.gd = r.gf - r.ga;
+  for (const r of Object.values(rows)) {
+    r.gd = r.gf - r.ga;
+    // A deduction belongs to the real table only, not to a home or form split
+    r.deducted = mode === 'all' ? POINTS_DEDUCTIONS[r.team] || 0 : 0;
+    r.pts -= r.deducted;
+  }
   return Object.values(rows).sort(
     (x, y) => y.pts - x.pts || y.gd - x.gd || y.gf - x.gf || RANK.get(x.team) - RANK.get(y.team)
   );
@@ -258,15 +263,15 @@ export function reverseFixture(fixture, fixtures) {
 }
 
 // ── Time-window helpers ─────────────────────────────────────────────────────
-export function pointsBetween(player, assignments, fixtures, from, to) {
-  const inWindow = fixtures.filter((f) => {
-    if (f.status !== 'FINISHED' || !f.utcDate) return false;
-    const t = new Date(f.utcDate);
-    return t >= from && t < to;
-  });
-  let sum = 0;
-  for (const team of (assignments[player] || []).filter(Boolean)) sum += teamPoints(team, inWindow).total;
-  return sum;
+// Months run on Melbourne time for everyone, wherever the phone is. They used
+// to follow the phone's own clock, so the same month could have two winners.
+const MELBOURNE = new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Melbourne', year: 'numeric', month: '2-digit' });
+
+// { y, m } in Melbourne, m counted from 0 like Date does
+export function monthOf(when) {
+  const parts = MELBOURNE.formatToParts(new Date(when));
+  const n = (type) => Number(parts.find((p) => p.type === type).value);
+  return { y: n('year'), m: n('month') - 1 };
 }
 
 export function campaignMonths() {
@@ -278,14 +283,25 @@ export function campaignMonths() {
   return out;
 }
 
-export function monthlyRace(assignments, fixtures) {
+export function monthlyRace(assignments, fixtures, now = Date.now()) {
+  const byMonth = new Map();
+  for (const f of fixtures) {
+    if (f.status !== 'FINISHED' || !f.utcDate) continue;
+    const { y, m } = monthOf(f.utcDate);
+    const k = y * 12 + m;
+    if (!byMonth.has(k)) byMonth.set(k, []);
+    byMonth.get(k).push(f);
+  }
+  const today = monthOf(now);
   return campaignMonths().map(({ y, m, label }) => {
-    const from = new Date(y, m, 1);
-    const to = new Date(m === 11 ? y + 1 : y, (m + 1) % 12, 1);
+    const games = byMonth.get(y * 12 + m) || [];
     const rows = Object.keys(assignments)
-      .map((p) => ({ name: p, pts: pointsBetween(p, assignments, fixtures, from, to) }))
+      .map((p) => ({
+        name: p,
+        pts: (assignments[p] || []).filter(Boolean).reduce((n, t) => n + teamPoints(t, games).total, 0),
+      }))
       .sort((a, b) => b.pts - a.pts || a.name.localeCompare(b.name));
-    const over = to <= new Date();
+    const over = y * 12 + m < today.y * 12 + today.m;
     const top = rows[0]?.pts || 0;
     return { y, m, label, rows, over, winners: top > 0 ? rows.filter((r) => r.pts === top).map((r) => r.name) : [] };
   });

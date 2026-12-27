@@ -17,15 +17,19 @@ import TeamSheet from './components/TeamSheet.jsx';
 import MatchSheet from './components/MatchSheet.jsx';
 import MySquad from './components/MySquad.jsx';
 import { useDismissable } from './hooks/useDismissable.js';
+import { useLayerCount, closeTopLayer } from './hooks/useBackLayer.js';
+import ErrorBoundary from './components/ErrorBoundary.jsx';
 
-function WhoAmIModal({ participants, onPick, onSkip }) {
+function WhoAmIModal({ participants, cloud, onPick, onSkip }) {
   const hasRoster = participants.length > 0;
   return (
     <Sheet onClose={onSkip} title="Who are you?">
       <p className="muted">
         {hasRoster
           ? 'Your row gets marked and your posts get signed.'
-          : 'Nobody drawn yet. Run the draw under More, then come back.'}
+          : cloud === 'loading' ? 'Loading the sweep…'
+            : cloud === 'down' ? "Can't reach the sweep right now. Check your connection and try again."
+              : 'Nobody drawn yet. Run the draw under More, then come back.'}
       </p>
       {hasRoster && (
         <div className="who-grid">
@@ -54,8 +58,8 @@ const initials = (name) => (name || '').split(/\s+/).map((w) => w[0]).join('').s
 
 export default function App() {
   const [tab, setTab] = useState('table');
-  const { state, act, synced, unsaved, reload } = useSharedState();
-  const { fixtures, loading, error, refresh, lastFetched, espnState } = useEnglandFixtures();
+  const { state, act, cloud, synced, unsaved, reload } = useSharedState();
+  const { fixtures, loading, error, refresh, lastFetched, scores } = useEnglandFixtures();
   const { assignments, manualMedals, bonusPoints } = state;
   const participants = Object.keys(assignments);
 
@@ -93,18 +97,33 @@ export default function App() {
   // Phone/browser Back and Escape close the topmost overlay
   const closeTopRef = useRef(() => {});
   closeTopRef.current = () => {
+    if (closeTopLayer()) return true;
     if (showWho) setShowWho(false);
     else if (showRules) setShowRules(false);
     else if (showSquad) setShowSquad(false);
     else if (teamSheet) setTeamSheet(null);
     else if (matchSheet) setMatchSheet(null);
+    else return false;
+    return true;
   };
   const closeTop = useCallback(() => closeTopRef.current(), []);
-  useDismissable(Boolean(showWho || showRules || showSquad || teamSheet || matchSheet), closeTop);
+  // Back also walks from any other tab to the Table before it leaves the app
+  const stepBack = useCallback(() => { if (!closeTopRef.current()) setTab('table'); }, []);
+  const layers = useLayerCount();
+  useDismissable(
+    Boolean(layers || showWho || showRules || showSquad || teamSheet || matchSheet || tab !== 'table'),
+    stepBack, closeTop,
+  );
 
   const onRefresh = useCallback(() => Promise.all([refresh(), reload()]), [refresh, reload]);
   const { pull, busy } = usePullToRefresh(mainRef, onRefresh);
   const openMe = () => (whoAmI && assignments[whoAmI] ? setShowSquad(true) : setShowWho(true));
+
+  // Hold the ladder until it can be right: a total missing a month of results
+  // looks just like a real one
+  const waiting = tab === 'table' && !error && (
+    (participants.length === 0 && cloud === 'loading') || (fixtures.length > 0 ? !scores.ready : loading)
+  );
 
   const title = TITLES[tab] || TITLES.table;
   const owed = unanswered(state.polls, whoAmI).length;
@@ -140,14 +159,26 @@ export default function App() {
             <button className="btn" onClick={refresh}>Retry</button>
           </div>
         )}
-        {loading && fixtures.length === 0 && (
+        {tab !== 'more' && fixtures.length > 0 && scores.ready && (scores.incomplete || scores.stale) && (
+          <div className="error-bar">
+            <span>
+              {scores.incomplete
+                ? "Some results haven't loaded, so these totals are wrong for now."
+                : `Can't get the latest scores. These are from ${new Date(scores.asOf).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}.`}
+            </span>
+            <button className="btn" onClick={refresh}>Retry</button>
+          </div>
+        )}
+        <ErrorBoundary resetKey={tab}>
+        {(waiting || (loading && fixtures.length === 0)) && (
           <div className="page" aria-label="Loading">
             <div className="skel skel-card" />
             {[0, 1, 2, 3, 4, 5].map((k) => <div className="skel skel-row" key={k} />)}
           </div>
         )}
 
-        {tab === 'table' && (
+        {/* no fixtures means no points either, only bonuses, which would read as a real ladder */}
+        {tab === 'table' && !waiting && !(error && !fixtures.length) && (
           <Leaderboard
             assignments={assignments}
             fixtures={fixtures}
@@ -159,6 +190,7 @@ export default function App() {
             onOpenSquad={openMe}
             onPickName={() => setShowWho(true)}
             onShowRules={() => setShowRules(true)}
+            cloud={cloud}
           />
         )}
         {tab === 'fixtures' && (
@@ -192,14 +224,16 @@ export default function App() {
             fixtures={fixtures}
             lastFetched={lastFetched}
             refresh={refresh}
-            espnState={espnState}
+            scores={scores}
+            cloud={cloud}
             onSelectTeam={setTeamSheet}
           />
         )}
+        </ErrorBoundary>
       </main>
 
       {showWho && (
-        <WhoAmIModal participants={participants} onPick={pickWho} onSkip={skipWho} />
+        <WhoAmIModal participants={participants} cloud={cloud} onPick={pickWho} onSkip={skipWho} />
       )}
 
       {showRules && (

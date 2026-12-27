@@ -1,8 +1,8 @@
-import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching';
+import { precacheAndRoute } from 'workbox-precaching';
 import { registerRoute } from 'workbox-routing';
 import { NetworkFirst, CacheFirst } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
-import { clientsClaim } from 'workbox-core';
+import { clientsClaim, cacheNames } from 'workbox-core';
 
 self.skipWaiting();
 clientsClaim();
@@ -39,7 +39,17 @@ self.addEventListener('fetch', (event) => {
   })());
 });
 
-cleanupOutdatedCaches();
+// Our own old caches only. Workbox's cleanupOutdatedCaches matches any cache
+// whose name contains this scope, and /Worldcup/england/ contains /Worldcup/,
+// so it was deleting the England app's offline copy.
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    const keep = cacheNames.precache;
+    for (const name of await caches.keys()) {
+      if (name.includes('-precache-') && name.endsWith(self.registration.scope) && name !== keep) await caches.delete(name);
+    }
+  })());
+});
 precacheAndRoute(self.__WB_MANIFEST);
 
 registerRoute(

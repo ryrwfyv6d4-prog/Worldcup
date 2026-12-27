@@ -1,7 +1,7 @@
 // The shared-state operations. These run on every phone and in the worker,
 // and they are the only thing standing between a stale phone and everyone
 // else's Wall posts, votes and swaps.
-import { applyOp, applyOps, mergeLegacy, EMPTY_STATE } from '../src/utils/stateOps.js';
+import { applyOp, applyOps, mergeLegacy, newId, EMPTY_STATE } from '../src/utils/stateOps.js';
 
 let pass = 0, fail = 0;
 const check = (name, cond, extra = '') => { if (cond) { pass++; } else { fail++; console.log('  FAIL:', name, extra); } };
@@ -64,6 +64,17 @@ check('stored votes win, new voters added', m.polls[0].votes.Dan === 1 && m.poll
 check('empty upload wipes nothing', mergeLegacy(current, {}).wallPosts.length === current.wallPosts.length
   && Object.keys(mergeLegacy(current, {}).assignments).length === 2);
 check('bonus points survive a locked upload', mergeLegacy(current, { bonusPoints: {} }).bonusPoints.Phil.forfeit.pts === 2);
+
+console.log('— rubbish in —');
+const same = (op) => JSON.stringify(applyOp(base, op)) === JSON.stringify(base);
+check('a post that is not text is refused', same({ type: 'wall.add', post: { id: 7, person: 'X', text: { a: 1 }, ts: 7 } }));
+check('a post with no name is refused', same({ type: 'wall.add', post: { id: 7, text: 'hi', ts: 7 } }));
+check('a huge post is trimmed', applyOp(base, { type: 'wall.add', post: { id: 7, person: 'X', text: 'a'.repeat(9999), ts: 7 } }).wallPosts[0].text.length === 2000);
+check('a poll without options is refused', same({ type: 'poll.add', poll: { id: 7, person: 'X', q: 'Why?', ts: 7 } }));
+check('a vote for an option that is not there is refused', same({ type: 'poll.vote', id: 10, person: 'Phil', option: 9 }));
+check('ids are unique', new Set(Array.from({ length: 500 }, newId)).size === 500);
+const textId = applyOp(base, { type: 'wall.add', post: { id: 'a-1', person: 'X', text: 'x', ts: 7 } });
+check('text ids work end to end', !applyOp(textId, { type: 'wall.remove', id: 'a-1' }).wallPosts.some((p) => p.id === 'a-1'));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

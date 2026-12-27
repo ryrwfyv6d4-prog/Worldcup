@@ -1,4 +1,4 @@
-import { monthlyRace } from '../utils/scoring.js';
+import { monthlyRace, monthOf } from '../utils/scoring.js';
 import { MEDALS } from '../data/england2027.js';
 
 // How many matches involving owned clubs fall in a given month — so an empty
@@ -7,21 +7,21 @@ function monthFixtureCount(fixtures, assignments, y, m) {
   const owned = new Set(Object.values(assignments).flat().filter(Boolean));
   return fixtures.filter((f) => {
     if (!f.utcDate) return false;
-    const d = new Date(f.utcDate);
-    if (d.getFullYear() !== y || d.getMonth() !== m) return false;
+    const d = monthOf(f.utcDate);
+    if (d.y !== y || d.m !== m) return false;
     return owned.has(f.homeTeam.name) || owned.has(f.awayTeam.name);
   }).length;
 }
 
 export default function Campaign({ assignments, fixtures }) {
   const race = monthlyRace(assignments, fixtures);
-  const now = new Date();
+  const now = monthOf(Date.now());
   const drawn = Object.keys(assignments).length > 0;
 
   // Highlight the live month, or the next one to start if we're pre-season
-  let currentIdx = race.findIndex((r) => r.y === now.getFullYear() && r.m === now.getMonth());
+  let currentIdx = race.findIndex((r) => r.y === now.y && r.m === now.m);
   if (currentIdx === -1) {
-    currentIdx = race.findIndex((r) => new Date(r.y, r.m, 1) > now);
+    currentIdx = race.findIndex((r) => r.y * 12 + r.m > now.y * 12 + now.m);
   }
 
   // Running medal count per player
@@ -35,7 +35,7 @@ export default function Campaign({ assignments, fixtures }) {
   return (
     <div>
       <p className="editorial">
-        A month at a time. Most points in each calendar month takes the side pot —
+        A month at a time. Most points in each calendar month (Melbourne time) takes the side pot —
         {' '}{race.length} chances to matter even when the season has got away from you.
       </p>
 

@@ -1,19 +1,28 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
-// One history entry for the whole overlay session, owned by App.
+// One history entry for as long as there is somewhere to go back to, owned by
+// App: any sheet that is open, or a tab other than the Table.
 //
-// Per-overlay entries don't work: closing a match sheet while opening a team
-// sheet makes the old one's cleanup call history.back() *after* the new one has
-// pushed, which pops the new entry and instantly closes the sheet that just
-// opened. So `open` is "is any overlay showing" and `onClose` closes the top
-// one — swapping between sheets never touches history.
-export function useDismissable(open, onClose) {
+// An entry per overlay doesn't work: closing a match sheet while opening a
+// team sheet makes the old one's cleanup call history.back() *after* the new
+// one has pushed, which instantly closes the sheet that just opened. So `open`
+// is "is there anything to step back from" and `onBack` takes one step. If
+// there is still something left after that step, the entry goes back on, so
+// the next Back takes the next step instead of leaving the app.
+export function useDismissable(open, onBack, onEscape) {
+  const openRef = useRef(open);
+  openRef.current = open;
   useEffect(() => {
     if (!open) return undefined;
 
     window.history.pushState({ sheet: true }, '');
-    const onPop = () => onClose();
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    const onPop = () => {
+      onBack();
+      setTimeout(() => {
+        if (openRef.current && !window.history.state?.sheet) window.history.pushState({ sheet: true }, '');
+      }, 0);
+    };
+    const onKey = (e) => { if (e.key === 'Escape') onEscape(); };
 
     window.addEventListener('popstate', onPop);
     window.addEventListener('keydown', onKey);
@@ -23,9 +32,7 @@ export function useDismissable(open, onClose) {
       window.removeEventListener('keydown', onKey);
       // Only consume our entry if a back-navigation hasn't already done it
       // (after popstate the state is the page's, not ours).
-      if (window.history.state && window.history.state.sheet) {
-        window.history.back();
-      }
+      if (window.history.state && window.history.state.sheet) window.history.back();
     };
-  }, [open, onClose]);
+  }, [open, onBack, onEscape]);
 }

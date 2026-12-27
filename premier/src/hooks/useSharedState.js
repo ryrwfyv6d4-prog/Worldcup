@@ -51,7 +51,8 @@ function hasContent(x) {
 export function useSharedState() {
   const [server, setServer] = useState(() => ({ ...EMPTY_STATE, ...readJson(LOCAL_KEY, {}) }));
   const [pending, setPending] = useState(() => (WORKER_URL ? readJson(PENDING_KEY, []) : []));
-  const [cloudLoaded, setCloudLoaded] = useState(!WORKER_URL);
+  // 'loading' until the first answer, then 'ok' or 'down'
+  const [cloud, setCloud] = useState(WORKER_URL ? 'loading' : 'ok');
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
   const inFlight = useRef(false);
@@ -69,9 +70,10 @@ export function useSharedState() {
     lastPull.current = Date.now();
     try {
       const r = await fetch(`${WORKER_URL}/epl/state`, { cache: 'no-store' });
-      if (r.ok) accept(await r.json());
-    } catch { /* offline — the copy we have stands */ }
-    setCloudLoaded(true);
+      if (!r.ok) throw new Error(`worker ${r.status}`);
+      accept(await r.json());
+      setCloud('ok');
+    } catch { setCloud('down'); /* the copy we have stands */ }
   }, [accept]);
 
   // Send whatever is waiting. Ops leave the queue only once the worker has
@@ -80,7 +82,8 @@ export function useSharedState() {
   const flush = useCallback(async () => {
     if (!WORKER_URL || inFlight.current || !pendingRef.current.length) return;
     inFlight.current = true;
-    const batch = pendingRef.current;
+    let sent = false;
+    const batch = pendingRef.current.slice(0, 100);   // the worker takes 100 at a time
     try {
       const r = await fetch(`${WORKER_URL}/epl/ops`, {
         method: 'POST',
@@ -116,11 +119,12 @@ export function useSharedState() {
       if (saved) {
         accept(saved);
         setPending((q) => q.slice(batch.length));
+        sent = true;
       }
     } catch { /* offline — kept for next time */ }
     inFlight.current = false;
     // anything added while that was in the air
-    if (pendingRef.current.length > batch.length) setTimeout(flush, 0);
+    if (sent && pendingRef.current.length > batch.length) setTimeout(flush, 0);
   }, [accept]);
 
   // First load, then again whenever the app comes back to the screen, and
@@ -160,7 +164,7 @@ export function useSharedState() {
 
   const state = pending.length ? applyOps(server, pending) : server;
   return {
-    state, act, cloudLoaded, synced: Boolean(WORKER_URL), unsaved: pending.length,
+    state, act, cloud, synced: Boolean(WORKER_URL), unsaved: pending.length,
     reload: () => flush().then(pull),
   };
 }

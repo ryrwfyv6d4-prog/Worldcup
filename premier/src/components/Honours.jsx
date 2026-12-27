@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { newId } from '../utils/stateOps.js';
 import { TEAMS, MEDALS, getTeam } from '../data/england2027.js';
 import { ownerOf } from '../utils/format.js';
 
@@ -24,7 +25,7 @@ export default function Honours({ state, act, who }) {
     act({
       type: 'medal.set', team, key: medal, on,
       note: {
-        id: Date.now(), person: who || 'Someone', ts: Date.now(),
+        id: newId(), person: who || 'Someone', ts: Date.now(),
         text: `${who || 'Someone'} ${verb} ${MEDALS[medal].label} ${on ? 'to' : 'from'} ${short} (${ownerOf(team, assignments) || 'unclaimed'}).`,
       },
     });

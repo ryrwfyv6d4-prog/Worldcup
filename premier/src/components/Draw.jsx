@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { buildPots, DEFAULT_PLAYERS, TEAMS, getTeam } from '../data/england2027.js';
 import { clubLabel } from '../utils/teamMatch.js';
+import { newId } from '../utils/stateOps.js';
 
 function shuffle(arr) {
   const a = [...arr];
@@ -11,7 +12,7 @@ function shuffle(arr) {
   return a;
 }
 
-export default function Draw({ assignments, drawLocked, act, who }) {
+export default function Draw({ assignments, drawLocked, act, who, cloud }) {
   const [players, setPlayers] = useState(() =>
     Object.keys(assignments).length ? Object.keys(assignments) : DEFAULT_PLAYERS
   );
@@ -75,6 +76,15 @@ export default function Draw({ assignments, drawLocked, act, who }) {
 
   const taken = new Set(Object.values(assignments).flat());
   const exempt = drawn ? TEAMS.map((t) => t.name).filter((n) => !taken.has(n)) : [];
+
+  // Never offer a fresh draw just because this phone hasn't heard about the real one
+  if (!drawn && cloud !== 'ok') {
+    return (
+      <p className="muted">
+        {cloud === 'loading' ? 'Loading the draw…' : "Can't reach the sweep right now, so there's no draw to show."}
+      </p>
+    );
+  }
 
   return (
     <div>
@@ -240,7 +250,7 @@ function Swap({ assignments, act, who }) {
       type: 'draw.swap',
       a: { person: one.person, team: one.team },
       b: { person: two.person, team: two.team },
-      note: { id: Date.now(), person: who || 'Someone', ts: Date.now(), text: `${who || 'Someone'} swapped ${summary}` },
+      note: { id: newId(), person: who || 'Someone', ts: Date.now(), text: `${who || 'Someone'} swapped ${summary}` },
     });
     setDone(summary);
     setA(''); setB('');

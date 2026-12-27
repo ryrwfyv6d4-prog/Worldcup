@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { coloursFor } from '../../data/colours.js';
-import { shirtColours } from '../../utils/formation.js';
+import { shirtColours, numberOn } from '../../utils/formation.js';
 import { clubLabel } from '../../utils/teamMatch.js';
 import PlayerSheet, { ratingClass } from './PlayerSheet.jsx';
 
@@ -49,7 +49,7 @@ function Pitch({ fm, kits, onPick }) {
             style={{ top: `${top}%`, left: `${Math.min(Math.max(left, 7), 93)}%` }}
             onClick={() => onPick(p, side)}
           >
-            <span className="pp-shirt" style={{ background: kit }}>
+            <span className="pp-shirt" style={{ background: kit, color: numberOn(kit) }}>
               {p.shirt ?? ''}
               {p.rating != null && <b className={`lp-rating ${ratingClass(p.rating)}`}>{p.rating.toFixed(1)}</b>}
               <Badges p={p} />

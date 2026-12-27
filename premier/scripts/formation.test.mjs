@@ -74,5 +74,16 @@ const dup = xiFor('4-4-2').map(p=>({...p, place:5}));
 s = buildShape({ formation:'4-4-2', xi: dup });
 check('dup places -> still builds via positions', !!s);
 
+console.log('— ESPN shirt roles —');
+// place: [code] exactly as ESPN sends a 4-2-3-1
+const real = { 1:'G', 2:'RB', 3:'LB', 4:'LM', 5:'CD-R', 6:'CD-L', 7:'AM-R', 8:'RM', 9:'F', 10:'AM', 11:'AM-L' };
+s = buildShape({ formation: '4-2-3-1', xi: Object.entries(real).map(([pl, pos]) => mk(pos, Number(pl), Number(pl))) });
+const lines = [...new Set(s.slots.map((x) => x.depth))].map((d) => s.slots.filter((x) => x.depth === d).sort((a, b) => a.x - b.x).map((x) => x.player.pos).join(' '));
+check('each line is right, left to right', lines.join(' | ') === 'G | LB CD-L CD-R RB | LM RM | AM-L AM AM-R | F', lines.join(' | '));
+const back3 = { 1:'G', 2:'RM', 3:'LM', 4:'CD-L', 5:'CD', 6:'CD-R', 7:'CM-R', 8:'CM-L', 9:'F', 10:'CF-R', 11:'CF-L' };
+s = buildShape({ formation: '3-4-2-1', xi: Object.entries(back3).map(([pl, pos]) => mk(pos, Number(pl), Number(pl))) });
+const l3 = [...new Set(s.slots.map((x) => x.depth))].map((d) => s.slots.filter((x) => x.depth === d).sort((a, b) => a.x - b.x).map((x) => x.player.pos).join(' '));
+check('and with three at the back', l3.join(' | ') === 'G | CD-L CD CD-R | LM CM-L CM-R RM | CF-L CF-R | F', l3.join(' | '));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

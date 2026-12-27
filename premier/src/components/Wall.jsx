@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { newId } from '../utils/stateOps.js';
 
 // The group chat, newest at the top. A composer that is always there beats a
 // button that opens one. Your own posts sit on the right, like every
@@ -26,7 +27,7 @@ export default function Wall({ state, act, whoAmI }) {
   const post = () => {
     const t = text.trim();
     if (!t || !whoAmI) return;
-    act({ type: 'wall.add', post: { id: Date.now(), person: whoAmI, text: t, ts: Date.now() } });
+    act({ type: 'wall.add', post: { id: newId(), person: whoAmI, text: t, ts: Date.now() } });
     setText('');
   };
 

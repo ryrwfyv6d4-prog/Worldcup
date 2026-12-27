@@ -12,7 +12,7 @@
 //   Championship is deliberately flatter.
 // Parameters were grid-fitted against those targets; see the modelling notes.
 
-import { TEAMS, DIV_SIZE, SCORING, getTeam } from '../data/england2027.js';
+import { TEAMS, DIV_SIZE, SCORING, POINTS_DEDUCTIONS, MIDSEASON_RANKS, getTeam } from '../data/england2027.js';
 
 // A Championship season is 46 games, the Premier League 38. Without correcting
 // for that, a Championship club is worth ~21% more over a season purely for
@@ -73,7 +73,7 @@ export function winProbability(teamName, oppName, isHome, phase = 'pre') {
 // prediction' idea would reset in January.
 export const RECALIBRATION = Date.parse('2027-01-01T00:00:00Z');
 
-let midseasonRanks = null;
+let midseasonRanks = MIDSEASON_RANKS;
 
 export function phaseFor(utcDate) {
   if (!utcDate) return 'pre';
@@ -81,7 +81,17 @@ export function phaseFor(utcDate) {
 }
 
 // League position per club as at the recalibration date, used as the new rank
+// The frozen list wins once it exists. Until then this is a running estimate
+// from the results loaded so far, and January prices are marked provisional.
 export function computeMidseasonRanks(fixtures) {
+  return MIDSEASON_RANKS || ranksFromResults(fixtures);
+}
+
+export const januaryPricesFinal = () => Boolean(MIDSEASON_RANKS);
+
+// Same order as the league table on screen: points less any deduction, goal
+// difference, goals scored, then the pre-season tip.
+export function ranksFromResults(fixtures) {
   const played = fixtures.filter(
     (f) => f.status === 'FINISHED' && f.utcDate && Date.parse(f.utcDate) < RECALIBRATION
   );
@@ -89,21 +99,21 @@ export function computeMidseasonRanks(fixtures) {
   const ranks = {};
   for (const div of [1, 2]) {
     const rows = {};
-    for (const t of TEAMS.filter((x) => x.div === div)) rows[t.name] = { t, pts: 0, gd: 0, p: 0 };
+    for (const t of TEAMS.filter((x) => x.div === div)) rows[t.name] = { t, pts: -(POINTS_DEDUCTIONS[t.name] || 0), gd: 0, gf: 0, p: 0 };
     for (const f of played) {
       if (f.division !== div) continue;
       const h = rows[f.homeTeam.name], a = rows[f.awayTeam.name];
       if (!h || !a) continue;
       const hs = f.score.home, as = f.score.away;
       if (hs == null || as == null) continue;
-      h.p++; a.p++; h.gd += hs - as; a.gd += as - hs;
+      h.p++; a.p++; h.gd += hs - as; a.gd += as - hs; h.gf += hs; a.gf += as;
       if (hs > as) h.pts += 3; else if (as > hs) a.pts += 3; else { h.pts++; a.pts++; }
     }
     // Not enough of the season gone? Leave this division on its pre-season odds.
     const minPlayed = Math.min(...Object.values(rows).map((r) => r.p));
     if (minPlayed < 10) continue;
     Object.values(rows)
-      .sort((x, y) => y.pts - x.pts || y.gd - x.gd || x.t.rank - y.t.rank)
+      .sort((x, y) => y.pts - x.pts || y.gd - x.gd || y.gf - x.gf || x.t.rank - y.t.rank)
       .forEach((r, i) => { ranks[r.t.name] = i + 1; });
   }
   return Object.keys(ranks).length ? ranks : null;
@@ -160,15 +170,20 @@ export function valueForFixture(fixture, teamName) {
   return matchValue(teamName, opp, isHome, phaseFor(fixture.utcDate));
 }
 
-// Highest and lowest win price a club can earn all season — used for copy
-export function priceRangeFor(teamName) {
+export const ranksKey = () => (midseasonRanks ? Object.entries(midseasonRanks).map(([t, r]) => `${t}${r}`).sort().join() : '');
+
+// True when a fixture is priced off January positions that aren't settled yet
+export const isProvisional = (fixture) => phaseFor(fixture.utcDate) === 'mid' && !januaryPricesFinal();
+
+// Highest and lowest win price a club can earn at today's prices
+export function priceRangeFor(teamName, phase = phaseFor(new Date().toISOString())) {
   const t = getTeam(teamName);
   if (!t) return null;
   let lo = Infinity, hi = 0;
   for (const o of TEAMS) {
     if (o.div !== t.div || o.name === t.name) continue;
     for (const home of [true, false]) {
-      const { win } = matchValue(t.name, o.name, home, 'pre');
+      const { win } = matchValue(t.name, o.name, home, phase);
       lo = Math.min(lo, win); hi = Math.max(hi, win);
     }
   }

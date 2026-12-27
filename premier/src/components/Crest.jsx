@@ -51,7 +51,7 @@ export default function Crest({ team, size = 20, className = '' }) {
 
   return (
     <img
-      className={`crest crest-img ${className}`}
+      className={`crest crest-img crest-${info.tla} ${className}`}
       src={`${import.meta.env.BASE_URL}crests/${info.tla}.png`}
       width={size}
       height={size}

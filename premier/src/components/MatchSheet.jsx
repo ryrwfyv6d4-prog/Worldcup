@@ -8,7 +8,8 @@ import Stripe from './Stripe.jsx';
 import { useMatchDetail } from '../hooks/useMatchDetail.js';
 import { useTeamNews } from '../hooks/useTeamNews.js';
 import { useHighlight } from '../hooks/useHighlight.js';
-import { buildShape, shirtColours } from '../utils/formation.js';
+import { isProvisional } from '../utils/odds.js';
+import { buildShape, shirtColours, numberOn } from '../utils/formation.js';
 import { useSwipeToClose } from '../hooks/useSwipeToClose.js';
 import StatsTab, { toRow } from './match/StatsTab.jsx';
 import LineupsTab from './match/LineupsTab.jsx';
@@ -253,7 +254,7 @@ function Report({ fixture, fixtures, table, sides, detail, matchup, rev, played,
 
       {/* ── What it paid ──────────────────────────────────────────────── */}
       <div className="mp-money">
-        <div className="mp-money-head">{played ? 'What it paid' : 'What it pays'}</div>
+        <div className="mp-money-head">{sides.every((s) => !s.pts || s.pts.settled) ? 'What it paid' : 'What it pays'}</div>
         {sides.map((s) => {
           const p = s.pts;
           if (!p) return null;
@@ -275,6 +276,7 @@ function Report({ fixture, fixtures, table, sides, detail, matchup, rev, played,
             </div>
           );
         })}
+        {!played && isProvisional(fixture) && <p className="muted small mp-provisional">Not final until the odds reset on 1 January.</p>}
       </div>
 
       {top.length > 0 && (
@@ -446,7 +448,7 @@ function Pitch({ home, away, sides }) {
             key={`${end}-${player.id || player.name}`}
             style={{ top: `${top}%`, left: `${left}%` }}
           >
-            <span className="pp-shirt" style={{ background: kit }}>
+            <span className="pp-shirt" style={{ background: kit, color: numberOn(kit) }}>
               {player.jersey || ''}
             </span>
             <span className="pp-name">{player.name}</span>

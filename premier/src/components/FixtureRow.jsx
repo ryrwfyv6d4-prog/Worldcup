@@ -1,6 +1,7 @@
 import { getTeam } from '../data/england2027.js';
 import { clubLabel } from '../utils/teamMatch.js';
 import { fixturePoints } from '../utils/scoring.js';
+import { isProvisional } from '../utils/odds.js';
 import { getRivalry } from '../data/rivalries.js';
 import { useHighlight } from '../hooks/useHighlight.js';
 import { ownerOf } from '../utils/format.js';
@@ -16,9 +17,10 @@ import Crest from './Crest.jsx';
 // worth to them: the price before kick-off, what it banked afterwards.
 const time = (f) => (f.timeTBC ? 'TBC' : new Date(f.utcDate).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
 
-function Worth({ fp }) {
+// A ~ marks a January price that can still move before it is fixed
+function Worth({ fp, provisional }) {
   if (!fp) return null;
-  if (!fp.settled) return <span className="fxr-price">+{fp.win}</span>;
+  if (!fp.settled) return <span className="fxr-price">{provisional ? '~' : '+'}{fp.win}</span>;
   if (fp.outcome === 'L') return null;
   return <span className="fxr-banked">+{fp.pts}</span>;
 }
@@ -65,7 +67,7 @@ export default function FixtureRow({ fixture: f, assignments, whoAmI, onOpen, da
                 {owner && (
                   <span className={`fxr-owner ${yours ? 'you' : ''}`}>
                     {owner}
-                    <Worth fp={fixturePoints(f, s.name)} />
+                    <Worth fp={fixturePoints(f, s.name)} provisional={isProvisional(f)} />
                   </span>
                 )}
                 {(done || live) && <b className="fxr-goals">{s.goals ?? 0}</b>}

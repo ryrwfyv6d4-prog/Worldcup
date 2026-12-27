@@ -1,11 +1,12 @@
 import { RUNS as PROJECTION_RUNS } from '../utils/projection.js';
 import { MEDALS, ENTRY_FEE, PAYOUTS, SEASON, SCORING, TEAMS, buildPots } from '../data/england2027.js';
-import { matchValue } from '../utils/odds.js';
+import { matchValue, phaseFor } from '../utils/odds.js';
 
 export default function Rules({ playerCount }) {
   const count = playerCount || 11;
   const pot = count * ENTRY_FEE;
   const plan = buildPots(count);
+  const phase = phaseFor(new Date().toISOString());
   return (
     <>
       <p className="muted">
@@ -40,7 +41,7 @@ export default function Rules({ playerCount }) {
           ].map(([a, b, home, label]) => (
             <div className="rule-eg" key={label}>
               <span className="rule-eg-label">{label}</span>
-              <span className="rule-eg-val">+{matchValue(a, b, home).win}</span>
+              <span className="rule-eg-val">+{matchValue(a, b, home, phase).win}</span>
             </div>
           ))}
         </div>
@@ -146,7 +147,7 @@ export default function Rules({ playerCount }) {
       <div className="card">
         <h3 className="section-title">How the numbers work</h3>
         <ul className="rule-list">
-          <li><b>Live scores</b> come from ESPN during matches; settled results come from the openfootball league feed.</li>
+          <li><b>Scores</b> come from ESPN, and the fixture list from openfootball.</li>
           <li><b>Projected</b> is the middle outcome of {PROJECTION_RUNS} simulated rest-of-seasons, using each club's odds rating and its actual form so far.</li>
           <li><b>Tours</b> (the monthly prize) are a side pot for pride — they don't add to your ladder total.</li>
         </ul>

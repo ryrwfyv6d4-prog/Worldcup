@@ -17,11 +17,11 @@ const VIEWS = [
 ];
 
 export default function Shed({
-  state, act, synced, unsaved, whoAmI, onChangeUser, fixtures, lastFetched, refresh, espnState,
+  state, act, synced, unsaved, whoAmI, onChangeUser, fixtures, lastFetched, refresh, scores, cloud,
   onSelectTeam,
 }) {
   const [view, setView] = useState('rules');
-  const stamp = lastFetched && new Date(lastFetched).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const stamp = scores?.asOf > 0 && lastFetched && new Date(scores.asOf).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
   return (
     <div className="page">
@@ -41,6 +41,7 @@ export default function Shed({
           drawLocked={state.drawLocked}
           act={act}
           who={whoAmI}
+          cloud={cloud}
         />
       )}
       {view === 'months' && <Campaign assignments={state.assignments} fixtures={fixtures} />}
@@ -58,12 +59,12 @@ export default function Shed({
         {stamp && ` · scores ${stamp}`}
         {' · '}
         <button className="team-btn link" onClick={refresh}>refresh</button>
-        {espnState?.ok === false && <span className="signals-warn"> · live scores unreachable</span>}
-        {espnState?.missing?.length > 0 && (
-          <span className="signals-warn"> · no answer from {espnState.missing.join(', ')}</span>
+        {cloud === 'down' && <span className="signals-warn"> · can't reach the server</span>}
+        {scores?.failed?.length > 0 && (
+          <span className="signals-warn"> · no scores for {scores.failed.join(', ')}</span>
         )}
-        {espnState?.unmatched?.length > 0 && (
-          <span className="signals-warn"> · unrecognised: {espnState.unmatched.join(', ')}</span>
+        {scores?.unmatched?.length > 0 && (
+          <span className="signals-warn"> · unrecognised: {scores.unmatched.join(', ')}</span>
         )}
         <br />
         Version {new Date(__BUILT__).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}

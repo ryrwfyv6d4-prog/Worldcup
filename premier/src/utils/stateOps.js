@@ -25,11 +25,36 @@ export const ADMIN_OPS = new Set(['draw.set', 'draw.lock', 'draw.swap', 'medal.s
 export const ADMIN_FIELDS = ['assignments', 'drawLocked', 'bonusPoints', 'manualMedals'];
 
 const WALL_CAP = 200;
+const POLL_CAP = 100;
 const DELETED_CAP = 1000;
+
+// Unique even when two phones post in the same millisecond
+export const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+// The worker takes these from anyone, and every phone then renders them, so
+// only well-formed, sensibly sized ones get in.
+const isId = (v) => (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length > 0 && v.length <= 64);
+const text = (v, max) => (typeof v === 'string' && v.trim() ? v.slice(0, max) : null);
+const stamp = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+export function cleanPost(p) {
+  const body = text(p?.text, 2000), person = text(p?.person, 60);
+  if (!isId(p?.id) || !body || !person) return null;
+  return { id: p.id, person, text: body, ts: stamp(p.ts), ...(p.note ? { note: true } : {}) };
+}
+export function cleanPoll(p) {
+  const q = text(p?.q, 300), person = text(p?.person, 60);
+  const options = Array.isArray(p?.options) ? p.options.slice(0, 12).map((o) => text(o, 120)) : [];
+  if (!isId(p?.id) || !q || !person || options.length < 2 || options.some((o) => !o)) return null;
+  const votes = Object.fromEntries(Object.entries(p.votes || {})
+    .filter(([who, v]) => who.length <= 60 && Number.isInteger(v) && v >= 0 && v < options.length).slice(0, 50));
+  return { id: p.id, person, q, options, votes, ts: stamp(p.ts) };
+}
 
 const byNewest = (a, b) => (b.ts || 0) - (a.ts || 0);
 
-function withNote(state, note) {
+function withNote(state, raw) {
+  const note = cleanPost(raw);
   if (!note || (state.wallPosts || []).some((p) => p.id === note.id)) return state;
   return { ...state, wallPosts: [{ ...note, note: true }, ...(state.wallPosts || [])].slice(0, WALL_CAP) };
 }
@@ -44,8 +69,8 @@ export function applyOp(input, op) {
 
   switch (op.type) {
     case 'wall.add': {
-      const p = op.post;
-      if (!p || p.id == null || deleted.has(p.id) || s.wallPosts.some((x) => x.id === p.id)) return s;
+      const p = cleanPost(op.post);
+      if (!p || deleted.has(p.id) || s.wallPosts.some((x) => x.id === p.id)) return s;
       return { ...s, wallPosts: [p, ...s.wallPosts].sort(byNewest).slice(0, WALL_CAP) };
     }
     case 'wall.remove':
@@ -56,15 +81,16 @@ export function applyOp(input, op) {
       };
 
     case 'poll.add': {
-      const p = op.poll;
-      if (!p || p.id == null || deleted.has(p.id) || s.polls.some((x) => x.id === p.id)) return s;
-      return { ...s, polls: [p, ...s.polls].sort(byNewest) };
+      const p = cleanPoll(op.poll);
+      if (!p || deleted.has(p.id) || s.polls.some((x) => x.id === p.id)) return s;
+      return { ...s, polls: [p, ...s.polls].sort(byNewest).slice(0, POLL_CAP) };
     }
     case 'poll.vote':
       return {
         ...s,
         polls: s.polls.map((p) => {
-          if (p.id !== op.id || !op.person) return p;
+          if (p.id !== op.id || !text(op.person, 60) || op.person.length > 60) return p;
+          if (op.option != null && !(Number.isInteger(op.option) && op.option >= 0 && op.option < p.options.length)) return p;
           const votes = { ...(p.votes || {}) };
           if (op.option == null) delete votes[op.person];
           else votes[op.person] = op.option;
@@ -121,6 +147,8 @@ export function applyOps(state, ops) {
   return (ops || []).reduce(applyOp, { ...EMPTY_STATE, ...(state || {}) });
 }
 
+const tidy = (list, clean) => (Array.isArray(list) ? list.map(clean).filter(Boolean) : []);
+
 function unionById(stored = [], incoming = [], deleted) {
   const out = new Map();
   for (const x of incoming || []) if (x && x.id != null && !deleted.has(x.id)) out.set(x.id, x);
@@ -138,8 +166,8 @@ export function mergeLegacy(stored, incoming) {
   const b = { ...EMPTY_STATE, ...(incoming || {}) };
   const deleted = new Set(s.deleted || []);
 
-  const polls = unionById(s.polls, b.polls, deleted).map((p) => {
-    const theirs = (b.polls || []).find((x) => x.id === p.id);
+  const polls = unionById(s.polls, tidy(b.polls, cleanPoll), deleted).map((p) => {
+    const theirs = tidy(b.polls, cleanPoll).find((x) => x.id === p.id);
     return theirs ? { ...p, votes: { ...(theirs.votes || {}), ...(p.votes || {}) } } : p;
   });
 
@@ -158,7 +186,7 @@ export function mergeLegacy(stored, incoming) {
     assignments: takeDraw ? b.assignments : s.assignments,
     drawLocked: locked || (takeDraw && Boolean(b.drawLocked)),
     bonusPoints: takeBonus ? b.bonusPoints : s.bonusPoints,
-    wallPosts: unionById(s.wallPosts, b.wallPosts, deleted).slice(0, WALL_CAP),
+    wallPosts: unionById(s.wallPosts, tidy(b.wallPosts, cleanPost), deleted).slice(0, WALL_CAP),
     polls,
     manualMedals: medals,
   };

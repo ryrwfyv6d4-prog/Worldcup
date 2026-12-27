@@ -91,7 +91,7 @@ function Pts({ value }) {
 
 export default function Leaderboard({
   assignments, fixtures, manualMedals, bonusPoints, whoAmI, onSelectTeam, onOpenMatch,
-  onOpenSquad, onPickName, onShowRules,
+  onOpenSquad, onPickName, onShowRules, cloud,
 }) {
   const realLadder = useMemo(
     () => buildLadder(assignments, fixtures, manualMedals, bonusPoints),
@@ -124,8 +124,14 @@ export default function Leaderboard({
   if (!ladder.length) {
     return (
       <div className="page">
-        <p className="editorial">{tableLine(ladder, anyResults)}</p>
-        <div className="empty-state"><p>Run the draw under More (the ⋯ button) to get started.</p></div>
+        {cloud === 'ok' && <p className="editorial">{tableLine(ladder, anyResults)}</p>}
+        <div className="empty-state">
+          <p>
+            {cloud === 'ok'
+              ? 'Run the draw under More (the ⋯ button) to get started.'
+              : "Can't reach the sweep right now. Pull down to try again."}
+          </p>
+        </div>
       </div>
     );
   }

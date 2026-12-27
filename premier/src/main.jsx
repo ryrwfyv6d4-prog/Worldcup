@@ -11,13 +11,16 @@ import './fresh.css';
 // version on navigation: phones sat on an old build for days. So look
 // whenever the app comes back to the screen (at most once a minute), and every
 // half hour while it stays open. autoUpdate then swaps it in and reloads.
+// Not while someone is half way through writing something: the reload that
+// follows an update would throw it away.
+const typing = () => [...document.querySelectorAll('textarea, input:not([type=checkbox]):not([type=radio])')].some((el) => el.value.trim());
 let lastCheck = 0;
 registerSW({
   immediate: true,
   onRegisteredSW(url, reg) {
     if (!reg) return;
     const check = () => {
-      if (Date.now() - lastCheck < 60000 || !navigator.onLine) return;
+      if (Date.now() - lastCheck < 60000 || !navigator.onLine || typing()) return;
       lastCheck = Date.now();
       reg.update().catch(() => { /* offline, try next time */ });
     };

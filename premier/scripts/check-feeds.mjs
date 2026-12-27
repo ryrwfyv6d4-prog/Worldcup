@@ -1,8 +1,7 @@
-// Diagnostic: prove the live-score integration works and that every club name
+// Prove the live-score integration works and that every club name
 // ESPN uses resolves to one of ours. Runs in CI, where the network is open.
 //
-// Nothing depends on this at runtime — it exists so the ESPN wiring is verified
-// before a match day rather than discovered broken on one.
+// Exits 1 when a club name or an endpoint fails, so the daily run goes red.
 
 import { resolveClub } from '../src/utils/teamMatch.js';
 import { TEAMS } from '../src/data/england2027.js';
@@ -97,4 +96,4 @@ console.log(`RESULT: ${leaguesOk}/2 club lists, ${2 - scoreboardFail}/2 scoreboa
 console.log(leaguesOk === 2 && unresolved === 0 && scoreboardFail === 0
   ? 'Live scores are wired up correctly.'
   : `NEEDS ATTENTION — ${scoreboardFail ? `${scoreboardFail} scoreboard endpoint(s) failing; ` : ''}see above.`);
-process.exit(0);
+process.exit(leaguesOk === 2 && unresolved === 0 && scoreboardFail === 0 ? 0 : 1);

@@ -47,7 +47,8 @@ export default defineConfig({
         // Matched against pathname + search, so allow for a ?v= cache-buster —
         // anchored at $ alone, draw-night.html?v=2 would fall through to the shell
         navigateFallbackDenylist: [/draw-night\.html(\?|$)/],
-        // Live scores and the league feed must never be served stale from cache
+        // Live scores are never served from cache. The fixture list is only
+        // when the network can't provide it.
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/site\.api\.espn\.com\//,
@@ -58,7 +59,7 @@ export default defineConfig({
             handler: 'NetworkFirst',
             options: {
               cacheName: 'england-league-feed',
-              expiration: { maxEntries: 10, maxAgeSeconds: 1800 },
+              expiration: { maxEntries: 10, maxAgeSeconds: 60 * 24 * 3600 },
             },
           },
         ],

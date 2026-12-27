@@ -21,12 +21,21 @@ const fmSameClub = (feed, full, short) => {
   return Boolean(f) && (f === fmNorm(full) || f === fmNorm(short));
 };
 
+// One FotMob request. Failures carry a reason ("matches HTTP 403"), because
+// "not found" for everything hid a six-week outage behind a normal answer.
+async function fotmobJson(what, query) {
+  let r;
+  try {
+    r = await fetch(`https://www.fotmob.com/api/data/${what}?${query}`, { headers: FM_HEADERS });
+  } catch (e) { throw new Error(`${what} unreachable`); }
+  if (!r.ok) throw new Error(`${what} HTTP ${r.status}`);
+  try { return await r.json(); } catch { throw new Error(`${what} not JSON`); }
+}
+
 // FotMob's id for one of our fixtures, found by club NAME across every league
 // that day (see /epl/teamnews for why not by league id). null if not there.
 async function fotmobMatchId(date, home, homeShort, away, awayShort) {
-  const r = await fetch(`https://www.fotmob.com/api/data/matches?date=${date}`, { headers: FM_HEADERS });
-  if (!r.ok) return null;
-  const day = await r.json();
+  const day = await fotmobJson('matches', `date=${date}`);
   for (const lg of day.leagues || []) {
     for (const m of lg.matches || []) {
       if (fmSameClub(m.home?.name, home, homeShort) && fmSameClub(m.away?.name, away, awayShort)) return m.id;
@@ -97,6 +106,10 @@ export default {
       if (request.method === 'PUT' && path === '/state') {
         if (!isAdmin(request, env)) return pinRequired();
         const body = await request.json();
+        // This replaces everything, so an empty upload would wipe the lot
+        if (!body || typeof body !== 'object' || Array.isArray(body) || !Object.keys(body).length) {
+          return json({ error: 'empty state' }, 400);
+        }
         await env.WALL.put('app-state.json', JSON.stringify(body), {
           httpMetadata: { contentType: 'application/json' },
         });
@@ -157,6 +170,10 @@ export default {
         const caption = formData.get('caption') || '';
         const person = formData.get('person') || '';
         const id = Date.now();
+        // Pictures only: anything else would be served back as a web page
+        if (!image || typeof image === 'string' || !/^image\/(jpeg|png|gif|webp|heic|heif|avif)$/i.test(image.type || 'image/jpeg')) {
+          return json({ error: 'pictures only' }, 415);
+        }
         const contentType = image.type || 'image/jpeg';
         const imageData = await image.arrayBuffer();
 
@@ -205,7 +222,8 @@ export default {
         return new Response(imageData, {
           headers: {
             ...CORS_HEADERS,
-            'Content-Type': item.httpMetadata?.contentType || 'image/jpeg',
+            'Content-Type': /^image\/(?!svg)/i.test(item.httpMetadata?.contentType || '') ? item.httpMetadata.contentType : 'image/jpeg',
+            'X-Content-Type-Options': 'nosniff',
             'Cache-Control': 'public, max-age=31536000, immutable',
           },
         });
@@ -360,23 +378,20 @@ export default {
           if (age < ttl) return json(c.data);
         }
 
-        const miss = async () => {
-          const body = { found: false };
+        // `reason` is there when FotMob failed, absent when it simply has nothing
+        const miss = async (reason) => {
+          const body = { found: false, ...(reason ? { reason } : {}) };
           await env.WALL.put(cacheKey, JSON.stringify({ ts: Date.now(), found: false, data: body }),
             { httpMetadata: { contentType: 'application/json' } });
           return json(body);
         };
 
-        let matchId = null;
-        try { matchId = await fotmobMatchId(date, home, homeShort, away, awayShort); } catch { /* treated as a miss */ }
-        if (!matchId) return await miss();
-
-        let md;
+        let matchId = null, md;
         try {
-          const r = await fetch(`https://www.fotmob.com/api/data/matchDetails?matchId=${matchId}`, { headers: FM_HEADERS });
-          if (!r.ok) return await miss();
-          md = await r.json();
-        } catch { return await miss(); }
+          matchId = await fotmobMatchId(date, home, homeShort, away, awayShort);
+          if (!matchId) return await miss();
+          md = await fotmobJson('matchDetails', `matchId=${matchId}`);
+        } catch (e) { return await miss(e.message); }
 
         const lu = md?.content?.lineup;
         if (!lu || (!lu.homeTeam && !lu.awayTeam)) return await miss();
@@ -428,34 +443,34 @@ export default {
 
         const cacheKey = `epl-matchstats/v1/${date}|${home}|${away}.json`;
         const cached = await env.WALL.get(cacheKey);
+        let had = null;
         if (cached) {
           const c = JSON.parse(await cached.text());
           const age = Date.now() - (c.ts || 0);
           const d = c.data || {};
+          if (d.found) had = d;
           const ttl = !d.found ? 20 * 60 * 1000
-            : d.finished ? 7 * 24 * 3600 * 1000
+            : d.finished ? Infinity
             : d.started ? 60 * 1000
             : 15 * 60 * 1000;
           if (age < ttl) return json(d);
         }
+        // A failed refresh never replaces a copy that worked
+        const miss = (reason) => (had ? json(had) : store({ found: false, ...(reason ? { reason } : {}) }));
         const store = async (data) => {
           await env.WALL.put(cacheKey, JSON.stringify({ ts: Date.now(), data }),
             { httpMetadata: { contentType: 'application/json' } });
           return json(data);
         };
 
-        let matchId = null;
-        try { matchId = await fotmobMatchId(date, home, homeShort, away, awayShort); } catch { /* miss */ }
-        if (!matchId) return store({ found: false });
-
-        let md;
+        let matchId = null, data;
         try {
-          const r = await fetch(`https://www.fotmob.com/api/data/matchDetails?matchId=${matchId}`, { headers: FM_HEADERS });
-          if (!r.ok) return store({ found: false });
-          md = await r.json();
-        } catch { return store({ found: false }); }
-
-        return store({ ...trimMatchDetails(md), matchId });
+          matchId = await fotmobMatchId(date, home, homeShort, away, awayShort);
+          if (!matchId) return await miss();
+          data = trimMatchDetails(await fotmobJson('matchDetails', `matchId=${matchId}`));
+        } catch (e) { return await miss(e.message); }
+        if (!data?.found) return await miss('matchDetails empty');
+        return store({ ...data, matchId });
       }
 
       // ── Goal alerts ──────────────────────────────────────────────────────
@@ -670,7 +685,13 @@ export default {
 
   // Once a minute: look at the live scores and send goal alerts
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(runAlerts(env).catch(() => {}));
-    ctx.waitUntil(runRecap(env).catch(() => {}));
+    // The recap queues its messages; the alerts run sends whatever is queued.
+    // Cloudflare caps requests per run, so after loading a whole season for the
+    // recap the alerts wait for the next minute. No goal is lost: they compare
+    // against the last score they stored.
+    ctx.waitUntil((async () => {
+      try { if ((await runRecap(env))?.loaded) return; } catch (e) { console.error('recap', e?.message || e); }
+      try { await runAlerts(env); } catch (e) { console.error('alerts', e?.message || e); }
+    })());
   },
 };
