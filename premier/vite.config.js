@@ -34,12 +34,12 @@ export default defineConfig({
         // A new version takes over at once instead of waiting for every tab
         // to close, which on a phone is never.
         skipWaiting: true,
-        // goal alerts: the push and notification-tap handlers
-        importScripts: ['push-sw.js'],
+        // goal alerts, and reloading open pages when a new version lands
+        importScripts: ['push-sw.js', 'refresh-sw.js'],
         clientsClaim: true,
         cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,svg,png,ico}'],
-        globIgnores: ['push-sw.js'],
+        globIgnores: ['push-sw.js', 'refresh-sw.js'],
         navigateFallback: `${BASE}index.html`,
         // Draw night is its own page. Without this the navigation fallback can
         // hand back the app shell instead, which is not something to discover
