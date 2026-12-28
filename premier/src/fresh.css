@@ -396,11 +396,15 @@ button { font-family: inherit; }
   .league-table .team-cell { width: 99%; }
 }
 
-/* Spurs' navy crest disappears on the dark theme without a pale edge */
+/* Navy crests (Spurs, Bolton) disappear on the dark theme without a pale edge */
 @media (prefers-color-scheme: dark) {
-  .crest-TOT { filter: drop-shadow(0 0 .7px #fff) drop-shadow(0 0 .7px #fff); }
+  .crest-TOT, .crest-BOL { filter: drop-shadow(0 0 .7px #fff) drop-shadow(0 0 .7px #fff); }
 }
 /* White kits need an edge to show up in the market bar */
 .mp-odds-bar span { box-shadow: inset 0 0 0 1px var(--rule-dotted); }
 .mp-provisional { margin: 6px 0 0; }
 @media (max-width: 379px) { .lr-clubcard b { font-size: 11px; } }
+/* Form badges: letters dark enough to read on each colour */
+.fsq.fsq-d { color: #14161A !important; }
+@media (prefers-color-scheme: dark) { .fsq.fsq-w, .fsq.fsq-l, .fsq.fsq-d { color: #0B0D10 !important; } }
+.lr-jibe { white-space: normal; }
