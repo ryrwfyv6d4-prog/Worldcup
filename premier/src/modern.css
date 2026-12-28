@@ -74,7 +74,7 @@ body { color: var(--ink); font-feature-settings: 'cv11', 'ss01'; }
 .ledger-more, .forecast-head, .forecast-lab, .proj-head, .proj-chances, .tap-hint, .zl,
 .league-table th, .team-co, .month-winner, .month-none, .month-live, .reg-pot, .reg-owner,
 .swap-for, .wall-meta, .wall-meta b, .print-by, .wall-foot-eyebrow, .md-label small,
-.mp-xi-sub, .mp-xi-form, .mp-stat-key, .ps-club, .ps-group-head, .lp-potm-lab, .tp-club,
+.mp-xi-sub, .mp-xi-form, .mp-stat-key, .ps-club, .ps-group-head, .tp-club,
 .mp-derby-tag, .mp-firms b, .mp-rev-lab, .res-mw, .mp-ppos, .mp-money-owner, .upnext-title,
 .upnext-tag, .upnext-owner, .tier, .mp-money-val, .fx-paid, .rule-pot-name em {
   text-transform: none; letter-spacing: 0;
@@ -469,7 +469,6 @@ input, textarea, select { font-size: 16px !important; } /* stops iOS zooming on 
 .mp-xi-col + .mp-xi-col, .mp-form-col + .mp-form-col, .mp-h2h-form-col + .mp-h2h-form-col { border-left: 1px solid var(--rule-light); }
 .mp-xi-club, .mp-form-club { font-size: 15px; font-weight: 700; }
 .pitch { border: 0; border-radius: var(--radius); background: var(--pitch); }
-.lp-potm { border: 0; border-radius: var(--radius); background: var(--paper-card); box-shadow: var(--shadow); }
 .mp-derby-tag { border-radius: 6px; }
 .mp-tbl { border-top: 0; }
 .mp-tbl-head { border-bottom: 1px solid var(--rule-light); }

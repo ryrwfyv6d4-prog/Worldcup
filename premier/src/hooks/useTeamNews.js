@@ -1,91 +1,46 @@
 import { useState, useEffect } from 'react';
-import { getTeam } from '../data/england2027.js';
+import { loadDetail } from './useMatchDetail.js';
 
-// Who is out, and the probable XI, before a match kicks off.
-//
-// Comes through the worker rather than straight from the phone: the upstream
-// sends no CORS headers, and one cached caller is a great deal politer than
-// twelve phones asking the same question every time somebody opens a fixture.
-// The worker holds the answer in R2 for half an hour.
-//
-// Everything here degrades to nothing. No worker, no network, no line-up
-// published yet, upstream changed its shape — all of them end at `null`, and
-// the match sheet simply does not draw the card.
-const WORKER_URL = import.meta.env.VITE_WALL_API_URL || '';
-const CACHE_KEY = 'epl_teamnews_v1';
-const TTL = 20 * 60 * 1000;
+// Before kick-off: the eleven each club started last time out, and anyone sent
+// off in that game. Not a prediction, and labelled as what it is. There is no
+// injury list: ESPN doesn't carry one for these leagues.
+const memo = new Map();       // fixture id -> promise; a finished match doesn't change
 
-const ymd = (iso) => {
-  const d = new Date(iso);
-  return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
-};
-
-function readCache(key) {
-  try {
-    const all = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}');
-    const hit = all[key];
-    if (hit && Date.now() - hit.ts < TTL) return hit.data;
-  } catch { /* ignore */ }
-  return undefined;
+export function previousMatch(team, before, fixtures) {
+  return fixtures
+    .filter((f) => f.status === 'FINISHED' && f.utcDate < before
+      && (f.homeTeam.name === team || f.awayTeam.name === team))
+    .sort((a, b) => b.utcDate.localeCompare(a.utcDate))[0] || null;
 }
 
-function writeCache(key, data) {
-  try {
-    const all = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}');
-    all[key] = { ts: Date.now(), data };
-    // keep it small — this is a convenience cache, not a store
-    const keys = Object.keys(all);
-    if (keys.length > 40) for (const k of keys.slice(0, keys.length - 40)) delete all[k];
-    localStorage.setItem(CACHE_KEY, JSON.stringify(all));
-  } catch { /* ignore */ }
+async function lastTimeOut(team, fixture, fixtures) {
+  const prev = previousMatch(team, fixture.utcDate, fixtures);
+  if (!prev) return null;
+  if (!memo.has(prev.id)) {
+    memo.set(prev.id, loadDetail(prev).catch(() => { memo.delete(prev.id); return null; }));
+  }
+  const d = await memo.get(prev.id);
+  const home = prev.homeTeam.name === team;
+  const side = home ? d?.lineups?.home : d?.lineups?.away;
+  if (!side?.xi?.length) return null;
+  const deep = home ? d.deep?.home : d.deep?.away;
+  return {
+    formation: side.formation,
+    xi: side.xi.map((p) => ({ name: p.name, shirt: p.jersey })),
+    sentOff: [...(deep?.xi || []), ...(deep?.subs || [])].filter((p) => p.red > 0).map((p) => p.name),
+  };
 }
 
-export function useTeamNews(fixture, enabled = true) {
+export function useTeamNews(fixture, fixtures, enabled = true) {
   const [news, setNews] = useState(null);
-  const [state, setState] = useState('idle'); // idle | loading | ready | none
-
   const id = fixture?.id;
-  const date = fixture?.utcDate;
-  const home = fixture?.homeTeam?.name;
-  const away = fixture?.awayTeam?.name;
-
   useEffect(() => {
-    if (!enabled || !WORKER_URL || !date || !home || !away) {
-      setNews(null); setState('idle');
-      return undefined;
-    }
-    const key = `${id}`;
-    const hit = readCache(key);
-    if (hit !== undefined) {
-      setNews(hit); setState(hit ? 'ready' : 'none');
-      return undefined;
-    }
-
+    setNews(null);
+    if (!enabled || !fixture?.utcDate) return undefined;
     let alive = true;
-    const ctrl = new AbortController();
-    setState('loading');
-
-    const q = new URLSearchParams({
-      date: ymd(date),
-      home,
-      homeShort: getTeam(home)?.short || home,
-      away,
-      awayShort: getTeam(away)?.short || away,
-    });
-
-    fetch(`${WORKER_URL}/epl/teamnews?${q}`, { signal: ctrl.signal })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!alive) return;
-        const ok = d && d.found ? d : null;
-        writeCache(key, ok);
-        setNews(ok);
-        setState(ok ? 'ready' : 'none');
-      })
-      .catch(() => { if (alive) { setNews(null); setState('none'); } });
-
-    return () => { alive = false; ctrl.abort(); };
-  }, [enabled, id, date, home, away]);
-
-  return { news, state };
+    Promise.all([fixture.homeTeam.name, fixture.awayTeam.name].map((t) => lastTimeOut(t, fixture, fixtures)))
+      .then(([home, away]) => { if (alive && home && away) setNews({ home, away }); });
+    return () => { alive = false; };
+  }, [enabled, id]);
+  return { news };
 }

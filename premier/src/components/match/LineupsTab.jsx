@@ -2,14 +2,14 @@ import { useState } from 'react';
 import { coloursFor } from '../../data/colours.js';
 import { shirtColours, numberOn } from '../../utils/formation.js';
 import { clubLabel } from '../../utils/teamMatch.js';
-import PlayerSheet, { ratingClass } from './PlayerSheet.jsx';
+import PlayerSheet from './PlayerSheet.jsx';
 
-// Both XIs on one pitch, placed where FotMob says they actually stood, with
-// each player's rating, goals, cards and the minute they came off. Tap anyone
-// for their numbers. Subs and the bench sit underneath.
+// Both XIs on one pitch in the shape they lined up in, with goals, cards and
+// the minute anyone came off. Tap a player for their numbers. Subs and the
+// bench sit underneath.
 //
-// Positions come from FotMob's own layout: for each side, x runs across the
-// pitch and y from their own goal (0) up to halfway (1). The home side is
+// For each side, x runs across the pitch and y from their own goal (0) up to
+// halfway (1). The home side is
 // drawn attacking up the screen, the away side down it.
 
 function Badges({ p }) {
@@ -23,10 +23,10 @@ function Badges({ p }) {
   );
 }
 
-function Pitch({ fm, kits, onPick }) {
+function Pitch({ deep, kits, onPick }) {
   const rows = [
-    { side: fm.home, end: 'home', kit: kits[0] },
-    { side: fm.away, end: 'away', kit: kits[1] },
+    { side: deep.home, end: 'home', kit: kits[0] },
+    { side: deep.away, end: 'away', kit: kits[1] },
   ];
   return (
     <div className="pitch lp-pitch">
@@ -38,7 +38,6 @@ function Pitch({ fm, kits, onPick }) {
       </div>
       {rows.map(({ side, end, kit }) => (side?.xi || []).map((p) => {
         if (p.x == null || p.y == null) return null;
-        // inset from the edges so a keeper's rating badge isn't clipped
         const depth = Math.min(Math.max(p.y, 0), 1);
         const top = end === 'home' ? 96 - depth * 44 : 4 + depth * 44;
         const left = (end === 'home' ? 1 - p.x : p.x) * 100;
@@ -51,7 +50,6 @@ function Pitch({ fm, kits, onPick }) {
           >
             <span className="pp-shirt" style={{ background: kit, color: numberOn(kit) }}>
               {p.shirt ?? ''}
-              {p.rating != null && <b className={`lp-rating ${ratingClass(p.rating)}`}>{p.rating.toFixed(1)}</b>}
               <Badges p={p} />
             </span>
             <span className="pp-name">
@@ -73,7 +71,7 @@ function Bench({ side, club, onPick }) {
       <div className="mp-xi-head">
         <span className="mp-xi-club">{club}</span>
         <span className="mp-xi-form">
-          {[side?.formation, side?.coach].filter(Boolean).join(' · ')}
+          {side?.formation}
         </span>
       </div>
       {used.length > 0 && <div className="mp-xi-sub first">On</div>}
@@ -82,7 +80,6 @@ function Bench({ side, club, onPick }) {
           <span className="mp-shirt">{p.on}'</span>
           <span className="mp-pname">{p.name}</span>
           <Badges p={p} />
-          {p.rating != null && <b className={`lp-rating inline ${ratingClass(p.rating)}`}>{p.rating.toFixed(1)}</b>}
         </button>
       ))}
       {unused.length > 0 && (
@@ -95,40 +92,27 @@ function Bench({ side, club, onPick }) {
   );
 }
 
-export default function LineupsTab({ fm, sides }) {
+export default function LineupsTab({ deep, sides }) {
   const [pick, setPick] = useState(null);
   const kits = shirtColours(coloursFor(sides[0].name), coloursFor(sides[1].name));
   const clubOf = (i) => sides[i].info?.short || clubLabel(sides[i].name);
-  const everyone = [...(fm.home?.xi || []), ...(fm.home?.subs || []), ...(fm.away?.xi || []), ...(fm.away?.subs || [])];
-  const potm = fm.potm && everyone.find((p) => p.id === fm.potm.id);
-  const open = (p, side) => setPick({ p, club: side === fm.home ? clubOf(0) : clubOf(1) });
+  const open = (p, side) => setPick({ p, club: side === deep.home ? clubOf(0) : clubOf(1) });
 
   return (
     <div className="mp-pane">
-      {fm.lineupType === 'predicted' && <p className="muted small">Predicted line-ups. The real ones land about an hour before kick-off.</p>}
-
       <div className="lp-heads">
-        {[fm.home, fm.away].map((s, i) => (
+        {[deep.home, deep.away].map((s, i) => (
           <div className={`lp-head ${i ? 'away' : ''}`} key={i}>
-            <b>{clubOf(i)}</b>
-            {s?.rating != null && <i className={`lp-rating inline ${ratingClass(s.rating)}`}>{s.rating.toFixed(1)}</i>}
+            <b>{clubOf(i)}</b>{s?.formation && <span>{s.formation}</span>}
           </div>
         ))}
       </div>
 
-      <Pitch fm={fm} kits={kits} onPick={open} />
-
-      {potm && (
-        <button className="lp-potm" onClick={() => open(potm, fm.potm.home ? fm.home : fm.away)}>
-          <span className="lp-potm-lab">Player of the match</span>
-          <span className="lp-potm-name">{potm.full || potm.name}</span>
-          <b className={`lp-rating inline ${ratingClass(potm.rating)}`}>{potm.rating?.toFixed(1)}</b>
-        </button>
-      )}
+      <Pitch deep={deep} kits={kits} onPick={open} />
 
       <div className="mp-xi">
-        <Bench side={fm.home} club={clubOf(0)} onPick={open} />
-        <Bench side={fm.away} club={clubOf(1)} onPick={open} />
+        <Bench side={deep.home} club={clubOf(0)} onPick={open} />
+        <Bench side={deep.away} club={clubOf(1)} onPick={open} />
       </div>
       <p className="muted small lp-hint">Tap a player for their numbers.</p>
 
@@ -136,7 +120,6 @@ export default function LineupsTab({ fm, sides }) {
         <PlayerSheet
           player={pick.p}
           club={pick.club}
-          stats={fm.players?.[pick.p.id]}
           onClose={() => setPick(null)}
         />
       )}

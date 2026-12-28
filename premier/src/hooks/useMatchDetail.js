@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { espnMatch } from '../utils/espnMatch.js';
 import { resolveClub } from '../utils/teamMatch.js';
 
 // ESPN's per-match summary: line-ups, team stats, goals and cards. Fetched only
@@ -390,6 +391,7 @@ export async function loadDetail(fixture, signal) {
     commentary: normaliseCommentary(s.commentary),
     h2h: normaliseH2H(s.seasonseries, home?.teamId),
     form: normaliseForm(s.lastFiveGames),
+    deep: espnMatch(s, home, away, { finished: Boolean(match.status?.type?.completed) }),
     homeId: home?.teamId ?? null,
     awayId: away?.teamId ?? null,
     venue: gi.venue?.fullName || null,

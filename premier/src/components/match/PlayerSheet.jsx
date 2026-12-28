@@ -1,21 +1,9 @@
 import Sheet from '../Sheet.jsx';
 
-// Ratings coloured the way every match centre does it, so a glance at the
-// pitch says who had a game.
-export function ratingClass(r) {
-  if (r == null) return '';
-  if (r >= 8) return 'r-great';
-  if (r >= 7) return 'r-good';
-  if (r >= 6.5) return 'r-ok';
-  if (r >= 6) return 'r-meh';
-  return 'r-poor';
-}
-
 // One player's match, from a tap on the pitch or the bench.
-export default function PlayerSheet({ player, club, stats, onClose }) {
-  const rating = player.rating ?? stats?.rating;
+export default function PlayerSheet({ player, club, onClose }) {
   const facts = [
-    stats?.minutes != null && `${stats.minutes}'`,
+    player.minutes != null && `${player.minutes} min`,
     player.goals > 0 && `${player.goals} goal${player.goals > 1 ? 's' : ''}`,
     player.assists > 0 && `${player.assists} assist${player.assists > 1 ? 's' : ''}`,
     player.og > 0 && 'own goal',
@@ -33,10 +21,9 @@ export default function PlayerSheet({ player, club, stats, onClose }) {
           <div className="sheet-title big">{player.full || player.name}</div>
           {facts.length > 0 && <div className="ps-facts">{facts.join(' · ')}</div>}
         </div>
-        {rating != null && <b className={`lp-rating big ${ratingClass(rating)}`}>{rating.toFixed(1)}</b>}
       </div>
-      {!stats?.groups?.length && <p className="muted small">No numbers for this player yet.</p>}
-      {(stats?.groups || []).map((g) => (
+      {!player.groups.length && <p className="muted small">Didn't play.</p>}
+      {player.groups.map((g) => (
         <div className="ps-group" key={g.title}>
           <div className="ps-group-head">{g.title}</div>
           {g.rows.map(([label, value]) => (

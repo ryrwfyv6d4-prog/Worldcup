@@ -1,4 +1,4 @@
-// The worker's routes against a pretend R2 and a pretend FotMob.
+// The worker's routes against a pretend R2.
 import worker from '../../worker/src/index.js';
 
 let pass = 0, fail = 0;
@@ -35,24 +35,13 @@ check('teams untouched throughout', JSON.stringify(wall.body.state.assignments) 
 check('browsers are told about the PIN header', /X-Admin-Pin/i.test((await call('/epl/state', { method: 'OPTIONS' })).headers.get('access-control-allow-headers')));
 check('an empty upload cannot wipe the World Cup app', (await call('/state', { method: 'PUT', headers: { 'X-Admin-Pin': '1234' }, body: '{}' })).status === 400);
 
-console.log('— FotMob —');
-const q = '/epl/matchstats?date=20261226&home=Aston%20Villa%20FC&homeShort=Aston%20Villa&away=Leeds%20United%20FC&awayShort=Leeds';
-const key = 'epl-matchstats/v1/20261226|Aston Villa FC|Leeds United FC.json';
+console.log('— retired routes —');
 const real = globalThis.fetch;
-let hits = 0;
-globalThis.fetch = async () => { hits++; return new Response('no', { status: 403 }); };
-let r = await call(q);
-check('a refusal says so', r.body.found === false && r.body.reason === 'matches HTTP 403', JSON.stringify(r.body));
-r = await call(q);
-check('and is not asked again straight away', hits === 1);
-const good = { found: true, finished: true, home: { name: 'x' } };
-m.set(key, { etag: 'g', v: JSON.stringify({ ts: 1, data: good }) });
-r = await call(q);
-check('a finished match is kept for good', r.body.found && hits === 1);
-m.set(key, { etag: 'g', v: JSON.stringify({ ts: 1, data: { found: true, started: true } }) });
-r = await call(q);
-check('a failed refresh shows the last good copy', r.body.found === true && hits === 2);
-check('and does not write over it', JSON.parse(m.get(key).v).data.found === true);
+let asked = 0;
+globalThis.fetch = async () => { asked++; return new Response('{}'); };
+const q = '?date=20261226&home=Aston%20Villa%20FC&away=Leeds%20United%20FC';
+check('older phones get a clean "nothing"', (await call(`/epl/matchstats${q}`)).body.found === false && (await call(`/epl/teamnews${q}`)).body.found === false);
+check('and FotMob is never contacted', asked === 0);
 globalThis.fetch = real;
 
 console.log(`\n${pass} passed, ${fail} failed`);

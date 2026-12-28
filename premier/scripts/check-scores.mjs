@@ -11,9 +11,6 @@
 //     how a points deduction shows up
 //   · January prices still not frozen after New Year
 //   · the worker not answering
-//
-// FotMob being down is reported but doesn't fail the run: the app falls back
-// to ESPN's line-ups and nothing on our side can fix it.
 import { loadSeason, unscored, ESPN_LEAGUES } from '../src/utils/fixturesCore.js';
 import { resolveClub } from '../src/utils/teamMatch.js';
 import { getTeam } from '../src/data/england2027.js';
@@ -83,7 +80,10 @@ for (const { div } of ESPN_LEAGUES) {
   if (!f) continue;
   try {
     const d = await loadDetail(f, AbortSignal.timeout(30000));
-    if (d?.found) ok(`${label(f)}: line-ups ${d.lineups ? 'yes' : 'no'}`); else bad(`${label(f)}: not found on ESPN`);
+    if (!d?.found) { bad(`${label(f)}: not found on ESPN`); continue; }
+    const placed = [d.deep?.home, d.deep?.away].every((x) => x?.xi.length === 11 && x.xi.every((p) => p.x != null));
+    if (placed && d.deep.shots.length && d.deep.halves.length) ok(`${label(f)}: line-ups, ${d.deep.shots.length} shots, xG ${d.deep.xg.home}-${d.deep.xg.away}, both halves`);
+    else bad(`${label(f)}: match page is missing ${[!placed && 'line-ups', !d.deep?.shots.length && 'shots', !d.deep?.halves.length && 'halves'].filter(Boolean).join(', ')}`);
   } catch (e) { bad(`${label(f)}: ${e.message}`); }
 }
 
@@ -101,19 +101,6 @@ try {
   if (/x-admin-pin/i.test(o.headers.get('access-control-allow-headers') || '')) ok('admin PIN supported');
   else bad('the live worker has no admin PIN check: an old version was deployed');
 } catch (e) { bad(`worker: ${e.message}`); }
-for (const { div } of ESPN_LEAGUES) {
-  const f = newest(div);
-  if (!f) continue;
-  const q = new URLSearchParams({
-    date: f.utcDate.slice(0, 10).replace(/-/g, ''),
-    home: f.homeTeam.name, homeShort: short(f.homeTeam.name), away: f.awayTeam.name, awayShort: short(f.awayTeam.name),
-  });
-  try {
-    const d = await getJson(`${WORKER}/epl/matchstats?${q}`);
-    if (d.found) ok(`FotMob: ${label(f)}`); else warn(`FotMob: ${label(f)} unavailable (${d.reason || 'not listed'})`);
-  } catch (e) { warn(`FotMob: ${e.message}`); }
-}
-
 console.log('\n──────────────────────────────────────────');
 console.log(problems.length ? `NEEDS ATTENTION\n${problems.map((p) => `  · ${p}`).join('\n')}` : 'The app is right.');
 if (warnings.length) console.log(`Worth knowing\n${warnings.map((p) => `  · ${p}`).join('\n')}`);

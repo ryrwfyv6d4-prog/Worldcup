@@ -3,28 +3,13 @@ import { clubLabel } from '../../utils/teamMatch.js';
 import { coloursFor } from '../../data/colours.js';
 import { shirtColours } from '../../utils/formation.js';
 import StatRow, { StatKey } from './StatRow.jsx';
-import PlayerSheet, { ratingClass } from './PlayerSheet.jsx';
+import PlayerSheet from './PlayerSheet.jsx';
 
-// The full comparison. With FotMob's data: the match or either half, xG, the
-// momentum of the game, every shot, and who played best. Without it, ESPN's
-// team totals as before.
+// The full comparison: the match or either half, who was on top when, every
+// shot, and who carried the threat.
 
-// FotMob row -> the shape StatRow draws
-export function toRow(r) {
-  const total = r.h + r.a;
-  const cmp = r.h === r.a ? 0 : (r.h > r.a ? 1 : -1) * (r.low ? -1 : 1);
-  return {
-    key: r.key,
-    label: r.title,
-    home: r.home,
-    away: r.away,
-    better: cmp > 0 ? 'home' : cmp < 0 ? 'away' : null,
-    homeShare: total > 0 ? (r.h / total) * 100 : 50,
-  };
-}
-
-// Minute-by-minute pressure: bars above the line are the home side on top,
-// below it the away side.
+// Shots and corners, minute by minute: bars above the line are the home side
+// on top, below it the away side.
 function Momentum({ data, homeColour, awayColour }) {
   if (!data?.length) return null;
   const last = Math.max(90, ...data.map((d) => d.m));
@@ -32,8 +17,8 @@ function Momentum({ data, homeColour, awayColour }) {
   const w = 100 / (last + 1);
   return (
     <div className="mp-stat-group">
-      <div className="mp-stat-group-head">Momentum</div>
-      <svg className="mom" viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="Match momentum">
+      <div className="mp-stat-group-head">Pressure</div>
+      <svg className="mom" viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="Pressure from shots and corners">
         <line x1="0" y1="20" x2="100" y2="20" className="mom-mid" />
         <line x1={45 * w + w / 2} y1="0" x2={45 * w + w / 2} y2="40" className="mom-ht" />
         {data.map((d) => {
@@ -59,7 +44,7 @@ function Momentum({ data, homeColour, awayColour }) {
 // is the chance's xG, a filled dot went in.
 function ShotMap({ shots, homeColour, awayColour }) {
   if (!shots?.length) return null;
-  // FotMob: 105 x 68, attacking towards x = 105. Drawn with the goal at the
+  // Metres, 105 x 68, attacking towards x = 105. Drawn with the goal at the
   // top, so x becomes height and y becomes width.
   const W = 68, H = 52.5;
   const px = (s) => ({ cx: s.y, cy: Math.max(105 - s.x, 0.5) });
@@ -86,7 +71,7 @@ function ShotMap({ shots, homeColour, awayColour }) {
               strokeWidth={s.goal ? 0.5 : 0.6}
               opacity={s.blocked ? 0.45 : 0.95}
             >
-              <title>{`${s.name} ${s.min}' · xG ${s.xg ?? '?'}${s.goal ? ' · goal' : ''}`}</title>
+              <title>{`${s.name} ${s.min}' · xG ${s.xg.toFixed(2)}${s.goal ? ' · goal' : ''}`}</title>
             </circle>
           );
         })}
@@ -96,49 +81,50 @@ function ShotMap({ shots, homeColour, awayColour }) {
         <span><i className="dot" /> missed or saved</span>
         <span>bigger = better chance</span>
       </div>
+      <p className="muted small">xG is our own estimate, from what happened to this season's shots from the same spots.</p>
     </div>
   );
 }
 
-function TopPlayers({ fm, sides, onPick }) {
-  const all = [
-    ...[...(fm.home?.xi || []), ...(fm.home?.subs || [])].map((p) => ({ p, i: 0 })),
-    ...[...(fm.away?.xi || []), ...(fm.away?.subs || [])].map((p) => ({ p, i: 1 })),
-  ].filter(({ p }) => p.rating != null).sort((a, b) => b.p.rating - a.p.rating).slice(0, 6);
+// Who the chances fell to
+function Threats({ deep, sides, onPick }) {
+  const all = [[deep.home, 0], [deep.away, 1]]
+    .flatMap(([s, i]) => [...(s?.xi || []), ...(s?.subs || [])].map((p) => ({ p, i })))
+    .filter(({ p }) => p.shots > 0).sort((a, b) => b.p.xg - a.p.xg).slice(0, 5);
   if (!all.length) return null;
   return (
     <div className="mp-stat-group">
-      <div className="mp-stat-group-head">Best rated</div>
+      <div className="mp-stat-group-head">Biggest threats</div>
       {all.map(({ p, i }) => (
         <button className="tp-row" key={p.id} onClick={() => onPick(p, i)}>
-          <span className="tp-name">{p.full || p.name}</span>
+          <span className="tp-name">{p.full}{p.goals > 0 && ` ${'⚽'.repeat(Math.min(p.goals, 5))}`}</span>
           <span className="tp-club">{sides[i].info?.short || clubLabel(sides[i].name)}</span>
-          <b className={`lp-rating inline ${ratingClass(p.rating)}`}>{p.rating.toFixed(1)}</b>
+          <b className="tp-xg">{p.xg.toFixed(2)} xG</b>
         </button>
       ))}
     </div>
   );
 }
 
-export default function StatsTab({ detail, fm, sides }) {
+export default function StatsTab({ detail, sides }) {
   const [period, setPeriod] = useState('All');
   const [pick, setPick] = useState(null);
   // two reds would make every chart unreadable, so the away side changes kit
   const [homeColour, awayColour] = shirtColours(coloursFor(sides[0].name), coloursFor(sides[1].name));
   const names = sides.map((s) => s.info?.short || clubLabel(s.name));
 
-  const periods = fm?.periods || [];
-  const shown = periods.find((p) => p.key === period) || periods[0];
-  const groups = shown
-    ? shown.groups.map((g) => ({ title: g.title, rows: g.rows.map(toRow) }))
-    : (detail?.statGroups || []);
+  const deep = detail?.deep;
+  const match = (detail?.statGroups || []).map((g, i) => (i === 0 && deep?.xg ? { ...g, rows: [deep.xg, ...g.rows] } : g));
+  const periods = deep?.halves?.length ? [{ key: 'All', label: 'Match', groups: match }, ...deep.halves] : [];
+  const shown = periods.find((p) => p.key === period) || null;
+  const groups = shown ? shown.groups : match;
 
   return (
     <div className="mp-pane">
       {periods.length > 1 && (
         <div className="seg-row">
           {periods.map((p) => (
-            <button key={p.key} className={`seg seg-sm ${shown?.key === p.key ? 'on' : ''}`} onClick={() => setPeriod(p.key)}>
+            <button key={p.key} className={`seg seg-sm ${(shown?.key || 'All') === p.key ? 'on' : ''}`} onClick={() => setPeriod(p.key)}>
               {p.label}
             </button>
           ))}
@@ -146,11 +132,11 @@ export default function StatsTab({ detail, fm, sides }) {
       )}
       <StatKey homeName={names[0]} awayName={names[1]} homeColour={homeColour} awayColour={awayColour} />
 
-      {(!shown || shown.key === 'All') && fm && (
+      {(!shown || shown.key === 'All') && deep && (
         <>
-          <Momentum data={fm.momentum} homeColour={homeColour} awayColour={awayColour} />
-          <ShotMap shots={fm.shots} homeColour={homeColour} awayColour={awayColour} />
-          <TopPlayers fm={fm} sides={sides} onPick={(p, i) => setPick({ p, club: names[i] })} />
+          <Momentum data={deep.pressure} homeColour={homeColour} awayColour={awayColour} />
+          <ShotMap shots={deep.shots} homeColour={homeColour} awayColour={awayColour} />
+          <Threats deep={deep} sides={sides} onPick={(p, i) => setPick({ p, club: names[i] })} />
         </>
       )}
 
@@ -164,7 +150,7 @@ export default function StatsTab({ detail, fm, sides }) {
       ))}
 
       {pick && (
-        <PlayerSheet player={pick.p} club={pick.club} stats={fm?.players?.[pick.p.id]} onClose={() => setPick(null)} />
+        <PlayerSheet player={pick.p} club={pick.club} onClose={() => setPick(null)} />
       )}
     </div>
   );
