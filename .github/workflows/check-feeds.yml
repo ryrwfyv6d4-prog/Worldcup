@@ -16,6 +16,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: premier/package-lock.json
+
+      # check-scores runs the app's own code, which imports react
+      - name: Install dependencies
+        working-directory: premier
+        run: npm ci
 
       # The one that matters: runs the real parser over the real feed and
       # asserts what a person would notice. Fails the job.
