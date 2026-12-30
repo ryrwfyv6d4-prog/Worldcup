@@ -67,7 +67,52 @@ export const POINTS_DEDUCTIONS = {
 // Null until the last game of the year is in; then written here once, so every
 // phone prices the second half off the same list instead of working it out from
 // whatever results it managed to load. Generate with scripts/freeze-ranks.mjs.
-export const MIDSEASON_RANKS = null;
+export const MIDSEASON_RANKS = {
+  "Arsenal FC": 1,
+  "Manchester City FC": 2,
+  "Brighton & Hove Albion FC": 3,
+  "Liverpool FC": 4,
+  "Leeds United FC": 5,
+  "Brentford FC": 6,
+  "Chelsea FC": 7,
+  "Aston Villa FC": 8,
+  "Newcastle United FC": 9,
+  "AFC Bournemouth": 10,
+  "Hull City AFC": 11,
+  "Tottenham Hotspur FC": 12,
+  "Nottingham Forest FC": 13,
+  "Everton FC": 14,
+  "Manchester United FC": 15,
+  "Sunderland AFC": 16,
+  "Coventry City FC": 17,
+  "Fulham FC": 18,
+  "Crystal Palace FC": 19,
+  "Ipswich Town FC": 20,
+  "Middlesbrough FC": 1,
+  "Stoke City FC": 2,
+  "Wolverhampton Wanderers FC": 3,
+  "West Bromwich Albion FC": 4,
+  "Birmingham City FC": 5,
+  "West Ham United FC": 6,
+  "Swansea City AFC": 7,
+  "Norwich City FC": 8,
+  "Sheffield United FC": 9,
+  "Southampton FC": 10,
+  "Wrexham AFC": 11,
+  "Queens Park Rangers FC": 12,
+  "Bolton Wanderers FC": 13,
+  "Blackburn Rovers FC": 14,
+  "Cardiff City FC": 15,
+  "Millwall FC": 16,
+  "Portsmouth FC": 17,
+  "Charlton Athletic FC": 18,
+  "Watford FC": 19,
+  "Lincoln City FC": 20,
+  "Derby County FC": 21,
+  "Burnley FC": 22,
+  "Bristol City FC": 23,
+  "Preston North End FC": 24,
+};
 
 // ── The regiments ────────────────────────────────────────────────────────────
 // name = exact openfootball name (must match the feed). pot: A/B provisional
